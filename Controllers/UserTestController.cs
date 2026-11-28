@@ -14,36 +14,53 @@ namespace fyp2.Controllers
             db = context;
         }
 
-        // POST /api/usertest/login
         [HttpPost("login")]
-        public IActionResult Login([FromBody] TestLoginRequest request)
+public IActionResult Login([FromBody] TestLoginRequest request)
+{
+    try
+    {
+        var user = db.Users
+            .Where(b => b.UserEmail == request.Email && b.UserPassword == request.Password)
+            .Select(b => new
+            {
+                b.UserId,
+                b.UserName,
+                b.UserEmail,
+                b.Role,
+                // UserEntity ke baqi columns:
+                b.Gender,
+                b.ContactNo,
+                b.AlertRadiusMeters,
+                b.CreatedAt,
+
+                // Agar Addresses table mein UserId column hai to uska data bhi aa jayega:
+                Addresses = db.Addresses
+                    .Where(a => a.UserId == b.UserId)
+                    .ToList(),
+
+                // Agar Role "PROVIDER" ho to ServiceProviders table ka data:
+                ProviderDetails = db.ServiceProviders
+                    .FirstOrDefault(p => p.UserId == b.UserId),
+
+                // Unread notifications ki ginti:
+                UnreadNotifications = db.Notifications
+                    .Count(n => n.UserId == b.UserId && !n.IsRead)
+            })
+            .FirstOrDefault();
+
+        if (user == null)
         {
-            try
-            {
-                var user = db.Users
-                    .Where(b => b.UserEmail == request.Email && b.UserPassword == request.Password)
-                    .Select(b => new
-                    {
-                        b.UserId,
-                        b.UserName,
-                        b.UserEmail,
-                        b.Role
-                    })
-                    .FirstOrDefault();
-
-                if (user == null)
-                {
-                    return Unauthorized(new { message = "Email ya password galat hai" });
-                }
-
-                return Ok(user);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, ex.Message);
-            }
+            return Unauthorized(new { message = "Email ya password galat hai" });
         }
-        // Login function end
+
+        return Ok(user);
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
+
 
         // GET /api/usertest/1
         [HttpGet("{id:int}")]
