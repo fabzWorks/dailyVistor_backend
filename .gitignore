@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+
+# Private config (asli DB password yahan hai)
+appsettings.json
+appsettings.*.json
+!appsettings.example.json
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,14 @@
+-- ============================================================================
+-- OPTIONAL migration - for a database you ALREADY created with the old script.
+--
+-- The app no longer uses profile images. The backend code does not read or write
+-- the `user_image` column any more, so the old database keeps working as it is.
+-- Run this only if you also want the unused column gone:
+--
+--   USE FYP2;
+--   ALTER TABLE `User` DROP COLUMN user_image;
+--
+-- (If MySQL says "Can't DROP 'user_image'; check that column/key exists" the column
+--  is already gone - nothing to do.)
+-- New databases made with FYP2_Complete_Setup.sql do not have the column at all.
+-- ============================================================================
