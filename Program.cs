@@ -1,6 +1,7 @@
 using fyp2.Data;
 using fyp2.Repositories;
 using Microsoft.OpenApi.Models;
+using Microsoft.EntityFrameworkCore;
 
 // ============================================================================
 // 🚀 BACKEND STARTUP (Program.cs)
@@ -67,6 +68,12 @@ builder.Services.AddSingleton<SqlConnectionFactory>();
 // Each repository is responsible for talking to one table in the MySQL database.
 // "Scoped" means: Create a fresh copy of this helper for each request that arrives.
 // ============================================================================
+// ---- LINQ / EF Core (sirf test) ----
+builder.Services.AddDbContext<AppDbContext>(o => o
+    .UseMySql(builder.Configuration.GetConnectionString("DefaultConnection")!,
+              new MySqlServerVersion(new Version(8, 0, 36)))
+    .LogTo(Console.WriteLine, LogLevel.Information));   // console mein LINQ ki banayi SQL dikhegi
+// builder.Services.AddScoped<UserTestRepository>();
 builder.Services.AddScoped<UserRepository>();           // Reads/writes User table
 builder.Services.AddScoped<ServiceRepository>();        // Reads/writes Service table
 builder.Services.AddScoped<ServiceProviderRepository>();// Calculates GPS distance & shifts
