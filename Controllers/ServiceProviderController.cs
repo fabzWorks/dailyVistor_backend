@@ -447,6 +447,65 @@ namespace fyp2.Controllers
         [HttpGet("find-provider")]
         [HttpGet("/api/my/residents/find-provider")]
         [HttpGet("/api/residents/find-provider")]
+        // GET /api/my/serviceprovider/1/summary
+[HttpGet("{providerId:int}/summary")]
+public IActionResult GetSummary(int providerId)
+{
+    try
+    {
+        var today = DateTime.Today;
+        string month = today.ToString("yyyy-MM");
+
+        var summary = db.ServiceProviders
+            .Where(sp => sp.ProviderId == providerId)
+            .Select(sp => new
+            {
+                sp.ProviderId,
+                sp.UserId,
+                sp.Rating,
+
+                ProviderName = db.Users
+                    .Where(u => u.UserId == sp.UserId)
+                    .Select(u => u.UserName)
+                    .FirstOrDefault(),
+
+                ActiveClients = db.Subscriptions
+                    .Count(s => s.ProviderId == sp.ProviderId && s.Status == "ACTIVE"),
+
+                PendingRequests = db.ServiceRequests
+                    .Count(r => r.ProviderId == sp.ProviderId && r.Status == "PENDING"),
+
+                TodayDeliveries = db.Attendances
+                    .Count(a => a.AttendanceDate == today
+                        && db.Subscriptions.Any(s => s.SubscriptionId == a.SubscriptionId && s.ProviderId == sp.ProviderId)),
+
+                TodayCompleted = db.Attendances
+                    .Count(a => a.AttendanceDate == today && a.VisitStatus == "COMPLETED"
+                        && db.Subscriptions.Any(s => s.SubscriptionId == a.SubscriptionId && s.ProviderId == sp.ProviderId)),
+
+                MonthEarnings = db.Payments
+                    .Where(p => p.BillingMonth == month && p.Status == "PAID"
+                        && db.Subscriptions.Any(s => s.SubscriptionId == p.SubscriptionId && s.ProviderId == sp.ProviderId))
+                    .Sum(p => (decimal?)p.TotalAmount) ?? 0,
+
+                PendingPayments = db.Payments
+                    .Count(p => p.BillingMonth == month && p.Status == "PENDING"
+                        && db.Subscriptions.Any(s => s.SubscriptionId == p.SubscriptionId && s.ProviderId == sp.ProviderId))
+            })
+            .FirstOrDefault();
+
+        if (summary == null)
+        {
+            return NotFound(new { message = "Provider nahi mila" });
+        }
+
+        return Ok(summary);
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
         public IActionResult FindProvider(
             [FromBody] JsonElement? rawBody,
             [FromQuery] int? residentIdQuery,

@@ -47,6 +47,46 @@ namespace fyp2.Controllers
                 return StatusCode(500, ex.Message);
             }
         }
+        // GET /api/my/notifications/user/1/unread-count
+[HttpGet("user/{userId}/unread-count")]
+public IActionResult UnreadCount(int userId)
+{
+    try
+    {
+        int count = db.Notifications.Count(n => n.UserId == userId && !n.IsRead);
+
+        return Ok(new { userId, unreadCount = count });
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
+
+// PUT /api/my/notifications/user/1/read-all
+[HttpPut("user/{userId}/read-all")]
+public IActionResult ReadAll(int userId)
+{
+    try
+    {
+        var unread = db.Notifications
+            .Where(n => n.UserId == userId && !n.IsRead)
+            .ToList();
+
+        foreach (var n in unread)
+        {
+            n.IsRead = true;
+        }
+
+        db.SaveChanges();
+
+        return Ok(new { message = "Sab notifications read ho gayin", updated = unread.Count });
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
 
         // POST /notifications?userId=1&title=...&message=...&type=VISIT
         [HttpPost]

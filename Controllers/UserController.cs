@@ -54,6 +54,48 @@ namespace fyp2.Controllers
                 return StatusCode(500, ex.Message);
             }
         }
+        // PUT /api/my/user/1/password
+[HttpPut("{id}/password")]
+public IActionResult ChangePassword(int id, [FromBody] ChangePasswordRequest request)
+{
+    try
+    {
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 6)
+        {
+            return BadRequest(new { message = "Naya password kam az kam 6 characters ka ho" });
+        }
+
+        var user = db.Users
+            .Where(u => u.UserId == id)
+            .FirstOrDefault();
+
+        if (user == null)
+        {
+            return NotFound(new { message = "User nahi mila" });
+        }
+
+        if (user.UserPassword != request.OldPassword)
+        {
+            return Unauthorized(new { message = "Purana password galat hai" });
+        }
+
+        user.UserPassword = request.NewPassword;
+        db.SaveChanges();
+
+        return Ok(new { message = "Password badal diya gaya" });
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
+
+// Body: { "oldPassword": "...", "newPassword": "..." }
+public class ChangePasswordRequest
+{
+    public string OldPassword { get; set; } = "";
+    public string NewPassword { get; set; } = "";
+}
 
         // GET /user
         [HttpGet]

@@ -21,40 +21,107 @@ namespace fyp2.Controllers
         // ------------------------------------------------------------------------------------
         // GET /outofstation/user/1   -> user ki saari chuttiyan, naye din sab se pehle
         // ------------------------------------------------------------------------------------
-        [HttpGet("user/{userId}")]
-        public IActionResult GetByUser(int userId)
-        {
-            try
+[HttpGet("user/{userId}")]
+public IActionResult GetByUser(int userId)
+{
+    try
+    {
+        var list = db.OutOfStations
+            .Where(o => o.UserId == userId)
+            .OrderByDescending(o => o.StartDate)
+            .Select(o => new
             {
-                // OutOfStation + Alternate (LEFT JOIN: alternate ho ya na ho)
-                var list = (from oos in db.OutOfStations
-                            join alt in db.Alternates on oos.AlternateId equals (int?)alt.AlternateId into altGroup
-                            from alt in altGroup.DefaultIfEmpty()
-                            where oos.UserId == userId
-                            orderby oos.StartDate descending
-                            select new
-                            {
-                                OosId = oos.OosId,
-                                UserId = oos.UserId,
-                                UserRole = oos.UserRole,
-                                StartDate = oos.StartDate,
-                                EndDate = oos.EndDate,
-                                Action = oos.Action,
-                                AlternateId = oos.AlternateId,
-                                AlternateName = alt == null ? null : alt.Name,
-                                AlternatePhone = alt == null ? null : alt.Phone,
-                                Status = oos.Status,
-                                CreatedAt = oos.CreatedAt
-                            }).ToList();
+                o.OosId,
+                o.UserId,
+                o.UserRole,
+                o.StartDate,
+                o.EndDate,
+                o.Action,
+                o.AlternateId,
 
-                return Ok(list);
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, ex.Message);
-            }
-        }
+                // Alternate ho to uska naam/phone, na ho to null
+                AlternateName = db.Alternates
+                    .Where(a => a.AlternateId == o.AlternateId)
+                    .Select(a => a.Name)
+                    .FirstOrDefault(),
 
+                AlternatePhone = db.Alternates
+                    .Where(a => a.AlternateId == o.AlternateId)
+                    .Select(a => a.Phone)
+                    .FirstOrDefault(),
+
+                o.Status,
+                o.CreatedAt,
+
+                // ---- User ka data: naam, email, phone, role (RESIDENT / PROVIDER) ----
+                UserName = db.Users
+                    .Where(u => u.UserId == o.UserId)
+                    .Select(u => u.UserName)
+                    .FirstOrDefault(),
+
+                UserEmail = db.Users
+                    .Where(u => u.UserId == o.UserId)
+                    .Select(u => u.UserEmail)
+                    .FirstOrDefault(),
+
+                ContactNo = db.Users
+                    .Where(u => u.UserId == o.UserId)
+                    .Select(u => u.ContactNo)
+                    .FirstOrDefault(),
+
+                Role = db.Users
+                    .Where(u => u.UserId == o.UserId)
+                    .Select(u => u.Role)
+                    .FirstOrDefault(),
+
+                // ---- User ka sab se naya address ----
+                Address = db.Addresses
+                    .Where(a => a.UserId == o.UserId)
+                    .OrderByDescending(a => a.AddressId)
+                    .Select(a => new
+                    {
+                        a.AddressId,
+                        a.Latitude,
+                        a.Longitude,
+                        a.City,
+                        a.Area,
+                        a.AddressLine
+                    })
+                    .FirstOrDefault(),
+
+                // ---- User ki subscriptions: resident ho to apni, provider ho to apne clients ki ----
+                Subscriptions = db.Subscriptions
+                    .Where(s => s.ResidentId == o.UserId
+                             || db.ServiceProviders.Any(sp => sp.ProviderId == s.ProviderId && sp.UserId == o.UserId))
+                    .Select(s => new
+                    {
+                        s.SubscriptionId,
+                        s.ResidentId,
+                        s.ProviderId,
+                        s.ServiceId,
+                        ServiceName = db.Services
+                            .Where(x => x.ServiceId == s.ServiceId)
+                            .Select(x => x.ServiceName)
+                            .FirstOrDefault(),
+                        s.ProductDetails,
+                        s.Schedule,
+                        s.VisitTime,
+                        s.VisitEndTime,
+                        s.DailyRate,
+                        s.StartDate,
+                        s.Status
+                    })
+                    .ToList()
+            })
+            .ToList();
+
+        return Ok(list);
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
         // ------------------------------------------------------------------------------------
         // POST /outofstation?userId=1&userRole=RESIDENT&startDate=2026-12-01&endDate=2026-12-05&action=PAUSE
         // Chutti save karo, aur doosri taraf ko notification bhejo.

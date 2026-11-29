@@ -185,6 +185,87 @@ namespace fyp2.Controllers
                 return StatusCode(500, ex.Message);
             }
         }
+        // GET /api/my/payments/resident/1   -> resident ki saari payments (naya mahina pehle)
+[HttpGet("resident/{residentId}")]
+public IActionResult GetByResident(int residentId)
+{
+    try
+    {
+        var list = db.Payments
+            .Where(p => db.Subscriptions.Any(s => s.SubscriptionId == p.SubscriptionId && s.ResidentId == residentId))
+            .OrderByDescending(p => p.BillingMonth)
+            .Select(p => new
+            {
+                p.PaymentId,
+                p.SubscriptionId,
+                p.BillingMonth,
+                p.PresentDays,
+                p.DailyRate,
+                p.TotalAmount,
+                p.Status,
+                p.PaymentMethod,
+                p.PaymentDate,
+                p.ConfirmedByProvider,
+                p.CreatedAt,
+
+                ServiceName = db.Services
+                    .Where(x => x.ServiceId == db.Subscriptions
+                        .Where(s => s.SubscriptionId == p.SubscriptionId)
+                        .Select(s => s.ServiceId)
+                        .FirstOrDefault())
+                    .Select(x => x.ServiceName)
+                    .FirstOrDefault()
+            })
+            .ToList();
+
+        return Ok(list);
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
+
+// GET /api/my/payments/provider/1   -> provider ke clients ki saari payments
+[HttpGet("provider/{providerId}")]
+public IActionResult GetByProvider(int providerId)
+{
+    try
+    {
+        var list = db.Payments
+            .Where(p => db.Subscriptions.Any(s => s.SubscriptionId == p.SubscriptionId && s.ProviderId == providerId))
+            .OrderByDescending(p => p.BillingMonth)
+            .Select(p => new
+            {
+                p.PaymentId,
+                p.SubscriptionId,
+                p.BillingMonth,
+                p.PresentDays,
+                p.DailyRate,
+                p.TotalAmount,
+                p.Status,
+                p.PaymentMethod,
+                p.PaymentDate,
+                p.ConfirmedByProvider,
+                p.CreatedAt,
+
+                ResidentName = db.Users
+                    .Where(u => u.UserId == db.Subscriptions
+                        .Where(s => s.SubscriptionId == p.SubscriptionId)
+                        .Select(s => s.ResidentId)
+                        .FirstOrDefault())
+                    .Select(u => u.UserName)
+                    .FirstOrDefault()
+            })
+            .ToList();
+
+        return Ok(list);
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
     }
 }
 

@@ -59,6 +59,58 @@ namespace fyp2.Controllers
                 return StatusCode(500, ex.Message);
             }
         }
+        // GET /api/my/attendance/report?subscriptionId=1&month=2026-11
+[HttpGet("report")]
+public IActionResult GetReport(int subscriptionId, string? month = null)
+{
+    try
+    {
+        DateTime monthStart;
+
+        if (string.IsNullOrWhiteSpace(month))
+        {
+            monthStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        }
+        else if (!DateTime.TryParseExact(month + "-01", "yyyy-MM-dd",
+                     System.Globalization.CultureInfo.InvariantCulture,
+                     System.Globalization.DateTimeStyles.None, out monthStart))
+        {
+            return BadRequest(new { message = "month yyyy-MM format mein dein (jaise 2026-11)" });
+        }
+
+        var rows = db.Attendances
+            .Where(a => a.SubscriptionId == subscriptionId
+                        && a.AttendanceDate.Year == monthStart.Year
+                        && a.AttendanceDate.Month == monthStart.Month)
+            .OrderBy(a => a.AttendanceDate)
+            .Select(a => new
+            {
+                a.AttendanceId,
+                a.AttendanceDate,
+                a.Status,
+                a.VisitStatus,
+                a.IsSkipped,
+                a.Quantity,
+                a.Notes
+            })
+            .ToList();
+
+        return Ok(new
+        {
+            SubscriptionId = subscriptionId,
+            Month = monthStart.ToString("yyyy-MM"),
+            PresentDays = rows.Count(r => r.Status == "PRESENT"),
+            AbsentDays = rows.Count(r => r.Status == "ABSENT" && !r.IsSkipped),
+            SkippedDays = rows.Count(r => r.IsSkipped),
+            PendingDays = rows.Count(r => r.Status == "PENDING"),
+            Records = rows
+        });
+    }
+    catch (Exception ex)
+    {
+        return StatusCode(500, ex.Message);
+    }
+}
 
         // GET /attendance/today/1?date=2026-11-29   -> provider ke aaj ke ghar (jahan jana hai)
         [HttpGet("today/{providerId}")]
