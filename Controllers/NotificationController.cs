@@ -1,77 +1,128 @@
+﻿using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
 
 namespace fyp2.Controllers
 {
-    // ============================================================================
-    // 🔔 NOTIFICATION CONTROLLER (/api/notifications)
-    // Endpoints for in-app push alerts
-    // ============================================================================
+    // /notifications  -  app ke andar ke alerts (request, arrival, payment...)
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/notification")]
+    [Route("api/notification")]
+    [Route("api/my/notifications")]
     [Route("api/notifications")]
     public class NotificationController : ControllerBase
     {
-        private readonly NotificationRepository _notifRepo;
+        private readonly AppDbContext db;
 
-        public NotificationController(NotificationRepository notifRepo)
+        public NotificationController(AppDbContext context)
         {
-            _notifRepo = notifRepo;
+            db = context;
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Returns all notifications for a user.
-        // 🔗 ROUTE: GET /api/notifications/user/1
-        // 📥 INPUTS: userId.
-        // 📤 RETURNS: Array of notifications with title, message, and read status.
-        // ========================================================================
+        // GET /notifications/user/1   -> user ke saare alerts, naye sab se pehle
         [HttpGet("user/{userId}")]
-        public async Task<IActionResult> GetByUser(int userId)
+        public IActionResult GetByUser(int userId)
         {
-            var notifs = await _notifRepo.GetByUser(userId);
-            return Ok(notifs);
+            try
+            {
+                var notifications = db.Notifications
+                    .Where(n => n.UserId == userId)
+                    .OrderByDescending(n => n.NotificationId)
+                    .Select(n => new
+                    {
+                        n.NotificationId,
+                        n.UserId,
+                        n.Title,
+                        n.Message,
+                        n.Type,
+                        n.IsRead,
+                        n.CreatedAt
+                    })
+                    .ToList();
+
+                return Ok(notifications);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Sends a new notification.
-        // 🔗 ROUTE: POST /api/notifications
-        // 📥 INPUTS: userId, title, message, type.
-        // 💾 SAVES: Writes to Notification table.
-        // 📤 RETURNS: The new notificationId.
-        // ========================================================================
+        // POST /notifications?userId=1&title=...&message=...&type=VISIT
         [HttpPost]
-        public async Task<IActionResult> Create(int userId, string title, string message, string type = "VISIT")
+        public IActionResult Create(int userId, string title, string message, string type = "VISIT")
         {
-            int notifId = await _notifRepo.Create(userId, title, message, type);
-            return Ok(new { message = "Notification sent", notificationId = notifId });
+            try
+            {
+                var notification = new NotificationEntity
+                {
+                    UserId = userId,
+                    Title = title,
+                    Message = message,
+                    Type = type,
+                    IsRead = false
+                };
+
+                db.Notifications.Add(notification);
+                db.SaveChanges();
+
+                return Ok(new { message = "Notification sent", notificationId = notification.NotificationId });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Marks a notification as read (turns off unread badge).
-        // 🔗 ROUTE: PUT /api/notifications/1/read?userId=1
-        // 📥 INPUTS: id, userId.
-        // 💾 SAVES: Updates is_read = 1 in Notification table.
-        // 📤 RETURNS: Success message.
-        // ========================================================================
+        // PUT /notifications/1/read?userId=1   -> "read" kar do
         [HttpPut("{id}/read")]
-        public async Task<IActionResult> MarkAsRead(int id, int userId)
+        public IActionResult MarkAsRead(int id, int userId)
         {
-            await _notifRepo.MarkAsRead(id, userId);
-            return Ok(new { message = "Marked as read" });
+            try
+            {
+                // id aur userId dono milne chahiye (doosre ka alert na chhoo sake)
+                var notification = db.Notifications
+                    .Where(n => n.NotificationId == id && n.UserId == userId)
+                    .FirstOrDefault();
+
+                if (notification != null)
+                {
+                    notification.IsRead = true;
+                    db.SaveChanges();
+                }
+
+                return Ok(new { message = "Marked as read" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Deletes or dismisses a notification.
-        // 🔗 ROUTE: DELETE /api/notifications/1?userId=1
-        // 📥 INPUTS: id, userId.
-        // 💾 SAVES: Deletes from Notification table.
-        // 📤 RETURNS: Success message.
-        // ========================================================================
+        // DELETE /notifications/1?userId=1
         [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id, int userId)
+        public IActionResult Delete(int id, int userId)
         {
-            await _notifRepo.Delete(id, userId);
-            return Ok(new { message = "Notification dismissed" });
+            try
+            {
+                var notification = db.Notifications
+                    .Where(n => n.NotificationId == id && n.UserId == userId)
+                    .FirstOrDefault();
+
+                if (notification != null)
+                {
+                    db.Notifications.Remove(notification);
+                    db.SaveChanges();
+                }
+
+                return Ok(new { message = "Notification dismissed" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
+
     }
 }
+

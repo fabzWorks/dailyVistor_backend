@@ -1,116 +1,369 @@
-using Dapper;
-using fyp2.Data;
-using fyp2.Repositories;
+﻿using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using System.Data;
 
-namespace fyp2.Controllers;
-
-[ApiController]
-[Route("api/alternate-workflow")]
-public class AlternateWorkflowController : ControllerBase
+namespace fyp2.Controllers
 {
-    private readonly SqlConnectionFactory _db;
-    private readonly ServiceProviderRepository _providers;
-    public AlternateWorkflowController(SqlConnectionFactory db, ServiceProviderRepository providers) { _db = db; _providers = providers; }
-
-    // PROVIDERS: the other registered providers (real rows in the User table) who live INSIDE this provider's own
-    // service radius. Same-service providers come first (a milkman can only cover a milkman's route).
-    [HttpGet("nearby-providers/{userId:int}")]
-    public async Task<IActionResult> NearbyProviders(int userId)
+    // /alternate-workflow  -  qareebi log dhoondo, "alternate" banne ki invitation bhejo / qabool karo
+    [ApiController]
+    [Route("api/my/alternate-workflow")]
+    [Route("api/alternate-workflow")]
+    public class AlternateWorkflowController : ControllerBase
     {
-        return Ok(await _providers.GetNearbyProvidersForAlternate(userId));
-    }
+        private readonly AppDbContext db;
 
-    // Residents with a saved address, ordered by real distance from the current user's address.
-    [HttpGet("nearby/{userId:int}")]
-    public async Task<IActionResult> Nearby(int userId, [FromQuery] double radiusKm = 5)
-    {
-        using IDbConnection c = _db.CreateConnection();
-        const string sql = @"
-SELECT u.user_id AS UserId, u.user_name AS Name, u.contact_no AS Phone,
-       CONCAT_WS(', ', a.address_line, a.area, a.city) AS Address,
-       i.status AS InvitationStatus,
-       ROUND(6371 * 2 * ASIN(SQRT(POWER(SIN(RADIANS(a.latitude - me.latitude)/2),2) + COS(RADIANS(me.latitude))*COS(RADIANS(a.latitude))*POWER(SIN(RADIANS(a.longitude-me.longitude)/2),2))),2) AS DistanceKm
-FROM `User` me
-JOIN Address mine ON mine.user_id=me.user_id
-JOIN Address a ON a.city=mine.city
-JOIN `User` u ON u.user_id=a.user_id AND u.role='RESIDENT' AND u.user_id<>me.user_id
-LEFT JOIN AlternateInvitation i ON i.requester_id=me.user_id AND i.invitee_id=u.user_id
-WHERE me.user_id=@userId
-GROUP BY u.user_id, u.user_name, u.contact_no, a.address_line, a.area, a.city, a.latitude, a.longitude, mine.latitude, mine.longitude, i.status
-HAVING DistanceKm <= @radiusKm
-ORDER BY DistanceKm LIMIT 50;";
-        return Ok(await c.QueryAsync(sql, new { userId, radiusKm }));
-    }
-
-    [HttpPost("invitations")]
-    public async Task<IActionResult> Invite([FromBody] InviteDto dto)
-    {
-        if (dto.RequesterId == dto.InviteeId) return BadRequest(new { message = "You cannot invite yourself." });
-        using IDbConnection c = _db.CreateConnection();
-        // Both accounts must be registered users of the SAME kind: resident <-> resident, or provider <-> provider.
-        var roles = (await c.QueryAsync<string>("SELECT DISTINCT role FROM `User` WHERE user_id IN (@RequesterId,@InviteeId);", dto)).ToList();
-        int found = await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM `User` WHERE user_id IN (@RequesterId,@InviteeId);", dto);
-        if (found != 2 || roles.Count != 1) return BadRequest(new { message = "Both accounts must be registered users with the same role (resident-resident or provider-provider)." });
-
-        if (roles[0] == "PROVIDER")
+        public AlternateWorkflowController(AppDbContext context)
         {
-            // a provider can only invite providers that are inside HIS service radius
-            var inRadius = (await _providers.GetNearbyProvidersForAlternate(dto.RequesterId)).Any(x => (int)x.UserId == dto.InviteeId);
-            if (!inRadius) return BadRequest(new { message = "This provider is outside your service radius." });
+            db = context;
         }
-        await c.ExecuteAsync(@"INSERT INTO AlternateInvitation(requester_id,invitee_id,status,created_at)
-VALUES(@RequesterId,@InviteeId,'PENDING',NOW())
-ON DUPLICATE KEY UPDATE status=IF(status='REJECTED','PENDING',status), created_at=NOW();", dto);
-        var id = await c.ExecuteScalarAsync<int>("SELECT invitation_id FROM AlternateInvitation WHERE requester_id=@RequesterId AND invitee_id=@InviteeId", dto);
-        await c.ExecuteAsync(@"INSERT INTO Notification(user_id,title,message,type,is_read,created_at)
-VALUES(@InviteeId,'Alternate invitation',CONCAT((SELECT user_name FROM `User` WHERE user_id=@RequesterId),' wants you to be their trusted alternate.'),'ALTERNATE',0,NOW());", dto);
-        return Ok(new { invitationId = id, status = "PENDING" });
-    }
 
-    [HttpGet("invitations/{userId:int}")]
-    public async Task<IActionResult> Invitations(int userId)
-    {
-        using IDbConnection c = _db.CreateConnection();
-        return Ok(await c.QueryAsync(@"SELECT i.invitation_id AS InvitationId,i.requester_id AS RequesterId,i.invitee_id AS InviteeId,
- i.status AS Status,i.created_at AS CreatedAt,u.user_name AS RequesterName,u.contact_no AS RequesterPhone
-FROM AlternateInvitation i JOIN `User` u ON u.user_id=i.requester_id
-WHERE i.invitee_id=@userId OR i.requester_id=@userId ORDER BY i.created_at DESC;", new { userId }));
-    }
-
-    [HttpPut("invitations/{id:int}/respond")]
-    public async Task<IActionResult> Respond(int id, [FromBody] InvitationResponseDto dto)
-    {
-        if (dto.Status is not ("ACCEPTED" or "REJECTED")) return BadRequest(new { message = "Status must be ACCEPTED or REJECTED." });
-        using IDbConnection c = _db.CreateConnection();
-        c.Open(); using var tx = c.BeginTransaction();
-        var invitation = await c.QuerySingleOrDefaultAsync<InviteRow>("SELECT invitation_id InvitationId,requester_id RequesterId,invitee_id InviteeId,status Status FROM AlternateInvitation WHERE invitation_id=@id AND invitee_id=@userId FOR UPDATE", new { id, dto.UserId }, tx);
-        if (invitation is null) return NotFound(new { message = "Invitation not found." });
-        if (invitation.Status != "PENDING") return BadRequest(new { message = "This invitation has already been answered." });
-        await c.ExecuteAsync("UPDATE AlternateInvitation SET status=@status,responded_at=NOW() WHERE invitation_id=@id", new { status=dto.Status, id }, tx);
-        if (dto.Status == "ACCEPTED")
+        // ------------------------------------------------------------------------------------
+        // GET /alternate-workflow/nearby-providers/1   -> provider ke qareeb doosre providers
+        // ------------------------------------------------------------------------------------
+        [HttpGet("nearby-providers/{userId:int}")]
+        public IActionResult NearbyProviders(int userId)
         {
-            // Both users become each other's alternate. The address and (for providers) the service are copied from the real profile.
-            const string addAlternate = @"
-INSERT INTO Alternate(user_id,user_role,name,phone,address,location_note,alternate_type,status)
-SELECT @ownerId, u.role, u.user_name, COALESCE(u.contact_no,''),
-       LEFT(CONCAT_WS(', ', a.address_line, a.area, a.city), 255),
-       (SELECT LEFT(s.service,100) FROM ServiceProvider sp JOIN Service s ON s.service_id=sp.service_id WHERE sp.user_id=u.user_id),
-       IF(u.role='PROVIDER','COLLEAGUE','NEIGHBOUR'),'ACTIVE'
-FROM `User` u
-LEFT JOIN Address a ON a.address_id=(SELECT MAX(address_id) FROM Address WHERE user_id=u.user_id)
-WHERE u.user_id=@otherId
-  AND NOT EXISTS(SELECT 1 FROM Alternate x WHERE x.user_id=@ownerId AND x.name=u.user_name AND x.phone=COALESCE(u.contact_no,''));";
-            await c.ExecuteAsync(addAlternate, new { ownerId = invitation.RequesterId, otherId = invitation.InviteeId }, tx);
-            await c.ExecuteAsync(addAlternate, new { ownerId = invitation.InviteeId, otherId = invitation.RequesterId }, tx);
+            try
+            {
+                return Ok(Helpers.NearbyProvidersForAlternate(db, userId));
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
-        await c.ExecuteAsync(@"INSERT INTO Notification(user_id,title,message,type,is_read,created_at)
-VALUES(@requesterId,'Alternate invitation update',CONCAT((SELECT user_name FROM `User` WHERE user_id=@inviteeId),' ',LOWER(@status),' your alternate invitation.'),'ALTERNATE',0,NOW());", new { requesterId=invitation.RequesterId, inviteeId=invitation.InviteeId, status=dto.Status }, tx);
-        tx.Commit(); return Ok(new { message = dto.Status == "ACCEPTED" ? "Invitation accepted. Both users are now alternates." : "Invitation rejected.", status=dto.Status });
+
+        // ------------------------------------------------------------------------------------
+        // GET /alternate-workflow/nearby/1?radiusKm=5   -> resident ke shehar ke doosre residents (radius ke andar)
+        // ------------------------------------------------------------------------------------
+        [HttpGet("nearby/{userId:int}")]
+        public IActionResult Nearby(int userId, [FromQuery] double radiusKm = 5)
+        {
+            try
+            {
+                var myAddress = Helpers.LatestAddress(db, userId);
+
+                if (myAddress == null || myAddress.City == null)
+                {
+                    return Ok(new List<object>());
+                }
+
+                var residents = db.Users
+                    .Where(u => u.Role == "RESIDENT" && u.UserId != userId)
+                    .Select(u => new
+                    {
+                        u.UserId,
+                        u.UserName,
+                        u.ContactNo
+                    })
+                    .ToList();
+
+                var addresses = Helpers.LatestAddresses(db, residents.Select(r => r.UserId).ToList());
+                var invitations = db.AlternateInvitations.Where(i => i.RequesterId == userId).ToList();
+
+                var list = new List<NearbyResident>();
+
+                foreach (var resident in residents)
+                {
+                    if (!addresses.TryGetValue(resident.UserId, out var address))
+                    {
+                        continue;
+                    }
+
+                    // sirf apne hi shehar ke log
+                    if (!string.Equals(address.City, myAddress.City, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    double distance = Math.Round(Helpers.DistanceKm(
+                        (double)myAddress.Latitude, (double)myAddress.Longitude,
+                        (double)address.Latitude, (double)address.Longitude), 2);
+
+                    if (distance > radiusKm)
+                    {
+                        continue;
+                    }
+
+                    var invitation = invitations.FirstOrDefault(i => i.InviteeId == resident.UserId);
+
+                    list.Add(new NearbyResident
+                    {
+                        UserId = resident.UserId,
+                        Name = resident.UserName,
+                        Phone = resident.ContactNo,
+                        Address = Helpers.JoinAddress(address),
+                        InvitationStatus = invitation?.Status,
+                        DistanceKm = distance
+                    });
+                }
+
+                return Ok(list.OrderBy(r => r.DistanceKm).Take(50).ToList());
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------------------------
+        // POST /alternate-workflow/invitations
+        // body: { "requesterId": 1, "inviteeId": 2 }
+        // ------------------------------------------------------------------------------------
+        [HttpPost("invitations")]
+        public IActionResult Invite([FromBody] InviteRequest request)
+        {
+            if (request.RequesterId == request.InviteeId)
+            {
+                return BadRequest(new { message = "You cannot invite yourself." });
+            }
+
+            try
+            {
+                // 1. Dono registered hon aur dono ka role ek jaisa ho
+                var users = db.Users
+                    .Where(u => u.UserId == request.RequesterId || u.UserId == request.InviteeId)
+                    .Select(u => new
+                    {
+                        u.UserId,
+                        u.UserName,
+                        u.Role
+                    })
+                    .ToList();
+
+                var roles = users.Select(u => u.Role).Distinct().ToList();
+
+                if (users.Count != 2 || roles.Count != 1)
+                {
+                    return BadRequest(new { message = "Both accounts must be registered users with the same role (resident-resident or provider-provider)." });
+                }
+
+                // 2. Provider ho to doosra provider radius ke andar hona chahiye
+                if (roles[0] == "PROVIDER")
+                {
+                    var nearby = Helpers.NearbyProvidersForAlternate(db, request.RequesterId);
+
+                    if (!nearby.Any(p => p.UserId == request.InviteeId))
+                    {
+                        return BadRequest(new { message = "This provider is outside your service radius." });
+                    }
+                }
+
+                // 3. Invitation banao. Pehle se ho aur REJECTED thi to dobara PENDING
+                var invitation = db.AlternateInvitations
+                    .Where(i => i.RequesterId == request.RequesterId && i.InviteeId == request.InviteeId)
+                    .FirstOrDefault();
+
+                if (invitation == null)
+                {
+                    invitation = new AlternateInvitationEntity
+                    {
+                        RequesterId = request.RequesterId,
+                        InviteeId = request.InviteeId,
+                        Status = "PENDING"
+                    };
+                    db.AlternateInvitations.Add(invitation);
+                }
+                else
+                {
+                    if (invitation.Status == "REJECTED")
+                    {
+                        invitation.Status = "PENDING";
+                    }
+                    invitation.CreatedAt = DateTime.Now;
+                }
+
+                // 4. Jisko bulaya usay notification
+                var requester = users.First(u => u.UserId == request.RequesterId);
+                Helpers.AddNotification(db, request.InviteeId, "Alternate invitation",
+                    requester.UserName + " wants you to be their trusted alternate.", "ALTERNATE");
+
+                db.SaveChanges();
+
+                return Ok(new { invitationId = invitation.InvitationId, status = "PENDING" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------------------------
+        // GET /alternate-workflow/invitations/1   -> jo invitations user ne bheji ya jo usko aayin
+        // ------------------------------------------------------------------------------------
+        [HttpGet("invitations/{userId:int}")]
+        public IActionResult Invitations(int userId)
+        {
+            try
+            {
+                // AlternateInvitation + User (bhejne wale ka naam/phone)
+                var list = (from i in db.AlternateInvitations
+                            join u in db.Users on i.RequesterId equals u.UserId
+                            where i.InviteeId == userId || i.RequesterId == userId
+                            orderby i.CreatedAt descending
+                            select new
+                            {
+                                InvitationId = i.InvitationId,
+                                RequesterId = i.RequesterId,
+                                InviteeId = i.InviteeId,
+                                Status = i.Status,
+                                CreatedAt = i.CreatedAt,
+                                RequesterName = u.UserName,
+                                RequesterPhone = u.ContactNo
+                            }).ToList();
+
+                return Ok(list);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------------------------
+        // PUT /alternate-workflow/invitations/5/respond
+        // body: { "userId": 2, "status": "ACCEPTED" }   (ya "REJECTED")
+        // ------------------------------------------------------------------------------------
+        [HttpPut("invitations/{id:int}/respond")]
+        public IActionResult Respond(int id, [FromBody] InvitationResponseRequest request)
+        {
+            if (request.Status != "ACCEPTED" && request.Status != "REJECTED")
+            {
+                return BadRequest(new { message = "Status must be ACCEPTED or REJECTED." });
+            }
+
+            try
+            {
+                // Invitation usi ki honi chahiye jisko bheji gayi
+                var invitation = db.AlternateInvitations
+                    .Where(i => i.InvitationId == id && i.InviteeId == request.UserId)
+                    .FirstOrDefault();
+
+                if (invitation == null)
+                {
+                    return NotFound(new { message = "Invitation not found." });
+                }
+
+                if (invitation.Status != "PENDING")
+                {
+                    return BadRequest(new { message = "This invitation has already been answered." });
+                }
+
+                invitation.Status = request.Status;
+                invitation.RespondedAt = DateTime.Now;
+
+                // Qabool ho gayi: dono ek doosre ki "alternates" list mein aa jate hain
+                if (request.Status == "ACCEPTED")
+                {
+                    AddAlternateIfMissing(db, invitation.RequesterId, invitation.InviteeId);
+                    AddAlternateIfMissing(db, invitation.InviteeId, invitation.RequesterId);
+                }
+
+                // Bhejne wale ko jawab ki notification
+                string? inviteeName = db.Users
+                    .Where(u => u.UserId == invitation.InviteeId)
+                    .Select(u => u.UserName)
+                    .FirstOrDefault();
+
+                Helpers.AddNotification(db, invitation.RequesterId, "Alternate invitation update",
+                    inviteeName + " " + request.Status.ToLower() + " your alternate invitation.", "ALTERNATE");
+
+                db.SaveChanges();   // sab kuch ek saath save (ya kuch bhi nahi)
+
+                string message = request.Status == "ACCEPTED"
+                    ? "Invitation accepted. Both users are now alternates."
+                    : "Invitation rejected.";
+
+                return Ok(new { message, status = request.Status });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------------------------
+        // ownerId ki alternates list mein otherId ko jodta hai (pehle se ho to kuch nahi karta)
+        // ------------------------------------------------------------------------------------
+        private static void AddAlternateIfMissing(AppDbContext db, int ownerId, int otherId)
+        {
+            var other = db.Users
+                .Where(u => u.UserId == otherId)
+                .Select(u => new
+                {
+                    u.UserName,
+                    u.ContactNo,
+                    u.Role
+                })
+                .FirstOrDefault();
+
+            if (other == null)
+            {
+                return;
+            }
+
+            string phone = other.ContactNo ?? "";
+
+            bool alreadyThere = db.Alternates.Any(a => a.UserId == ownerId && a.Name == other.UserName && a.Phone == phone);
+
+            if (alreadyThere)
+            {
+                return;
+            }
+
+            // Doosre ka address (text) aur agar wo provider hai to uski service ka naam
+            string address = Helpers.JoinAddress(Helpers.LatestAddress(db, otherId));
+            if (address.Length > 255)
+            {
+                address = address.Substring(0, 255);
+            }
+
+            string? serviceName = (from sp in db.ServiceProviders
+                                   join s in db.Services on sp.ServiceId equals s.ServiceId
+                                   where sp.UserId == otherId
+                                   select s.ServiceName).FirstOrDefault();
+
+            if (serviceName != null && serviceName.Length > 100)
+            {
+                serviceName = serviceName.Substring(0, 100);
+            }
+
+            db.Alternates.Add(new AlternateEntity
+            {
+                UserId = ownerId,
+                UserRole = other.Role,
+                Name = other.UserName,
+                Phone = phone,
+                Address = address,
+                LocationNote = serviceName,
+                AlternateType = other.Role == "PROVIDER" ? "COLLEAGUE" : "NEIGHBOUR",
+                Status = "ACTIVE"
+            });
+        }
     }
 
-    private sealed class InviteRow { public int InvitationId {get;set;} public int RequesterId {get;set;} public int InviteeId {get;set;} public string Status {get;set;} = ""; }
-    public sealed record InviteDto(int RequesterId,int InviteeId);
-    public sealed record InvitationResponseDto(int UserId,string Status);
+    // ---- JSON jo is controller mein aata hai ----
+    public class InviteRequest
+    {
+        public int RequesterId { get; set; }
+        public int InviteeId { get; set; }
+    }
+
+    public class InvitationResponseRequest
+    {
+        public int UserId { get; set; }
+        public string Status { get; set; } = "";
+    }
+
+    // Ek qareebi resident ki details
+    public class NearbyResident
+    {
+        public int UserId { get; set; }
+        public string Name { get; set; } = "";
+        public string? Phone { get; set; }
+        public string Address { get; set; } = "";
+        public string? InvitationStatus { get; set; }
+        public double DistanceKm { get; set; }
+    }
 }
+

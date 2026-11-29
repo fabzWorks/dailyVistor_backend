@@ -1,4 +1,4 @@
-using fyp2.Models;
+﻿using fyp2.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
@@ -10,7 +10,7 @@ namespace fyp2.Data
     //  * Naya table aaye to bas yahan ek DbSet ki line add karo (aur Models/ mein uski file).
     //  * Database ka address (connection string) bhi sirf yahan se padha jata hai,
     //    isliye har controller/file mein dobara kuch likhna nahi padta.
-    //  * Controller mein istemal:    using var db = new AppDbContext();
+    //  * Controller mein istemal:    constructor mein  public XController(AppDbContext context) { db = context; }  phir  db.Users...
     //                                var users = db.Users.Where(u => u.Role == "RESIDENT").ToList();
     // =====================================================================================
     public class AppDbContext : DbContext

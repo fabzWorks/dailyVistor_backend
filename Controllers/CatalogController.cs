@@ -1,76 +1,135 @@
+﻿using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
 
 namespace fyp2.Controllers
 {
-    // ============================================================================
-    // 📦 CATALOG CONTROLLER (/api/catalog)
-    // Endpoints for products, services, and provider custom pricing
-    // ============================================================================
+    // /catalog  -  services, products aur provider ki prices
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/catalog")]
+    [Route("api/catalog")]
     public class CatalogController : ControllerBase
     {
-        private readonly CatalogRepository _catalogRepo;
-        private readonly ServiceRepository _serviceRepo;
+        private readonly AppDbContext db;
 
-        public CatalogController(CatalogRepository catalogRepo, ServiceRepository serviceRepo)
+        public CatalogController(AppDbContext context)
         {
-            _catalogRepo = catalogRepo;
-            _serviceRepo = serviceRepo;
+            db = context;
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Returns the list of 3 community services.
-        // 🔗 ROUTE: GET /api/catalog/services
-        // 📥 INPUTS: None.
-        // 📤 RETURNS: JSON array of services: Milk Delivery, Garbage, Newspaper.
-        // ========================================================================
+        // GET /catalog/services
         [HttpGet("services")]
-        public async Task<IActionResult> GetServices()
+        public IActionResult GetServices()
         {
-            var services = await _serviceRepo.GetAll();
-            return Ok(services);
+            try
+            {
+                var services = db.Services
+                    .OrderBy(s => s.ServiceName)
+                    .Select(s => new
+                    {
+                        s.ServiceId,
+                        Service = s.ServiceName
+                    })
+                    .ToList();
+
+                return Ok(services);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Returns products from the catalog.
-        // 🔗 ROUTE: GET /api/catalog/products?serviceId=1
-        // 📥 INPUTS: serviceId (optional).
-        // 📤 RETURNS: JSON array of 12 products (Cow Milk, Dawn, Cheese, etc.).
-        // ========================================================================
+        // GET /catalog/products              -> saare products
+        // GET /catalog/products?serviceId=1  -> sirf us service ke products
         [HttpGet("products")]
-        public async Task<IActionResult> GetProducts(int? serviceId)
+        public IActionResult GetProducts(int? serviceId)
         {
-            var products = await _catalogRepo.GetProducts(serviceId);
-            return Ok(products);
+            try
+            {
+                var products = db.Products
+                    .Where(p => serviceId == null || p.ServiceId == serviceId)
+                    .OrderBy(p => p.ProductId)
+                    .Select(p => new
+                    {
+                        p.ProductId,
+                        p.ServiceId,
+                        p.ProductName,
+                        p.Unit,
+                        p.Language
+                    })
+                    .ToList();
+
+                return Ok(products);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Returns a provider's custom price list.
-        // 🔗 ROUTE: GET /api/catalog/providers/1/prices
-        // 📥 INPUTS: providerId (e.g., 1).
-        // 📤 RETURNS: JSON array of prices set by that provider.
-        // ========================================================================
+        // GET /catalog/providers/1/prices   -> provider ke products ki prices
         [HttpGet("providers/{providerId}/prices")]
-        public async Task<IActionResult> GetProviderPrices(int providerId)
+        public IActionResult GetProviderPrices(int providerId)
         {
-            var prices = await _catalogRepo.GetProviderPrices(providerId);
-            return Ok(prices);
+            try
+            {
+                // ProviderPrice aur Product ko product_id se jodo (SQL ka JOIN)
+                var prices = (from pp in db.ProviderPrices
+                              join p in db.Products on pp.ProductId equals p.ProductId
+                              where pp.ProviderId == providerId
+                              select new
+                              {
+                                  PriceId = pp.PriceId,
+                                  ProviderId = pp.ProviderId,
+                                  ProductId = pp.ProductId,
+                                  ProductName = p.ProductName,
+                                  Unit = p.Unit,
+                                  Price = pp.Price
+                              }).ToList();
+
+                return Ok(prices);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Sets/updates a provider's price for a product.
-        // 🔗 ROUTE: POST /api/catalog/providers/1/prices?productId=1&price=110
-        // 📥 INPUTS: providerId, productId, price.
-        // 💾 SAVES: Writes to ProviderPrice table.
-        // 📤 RETURNS: Success message.
-        // ========================================================================
+        // POST /catalog/providers/1/prices?productId=2&price=100
+        // Pehle se price ho to badal do, na ho to nayi bana do.
         [HttpPost("providers/{providerId}/prices")]
-        public async Task<IActionResult> SetProviderPrice(int providerId, int productId, decimal price)
+        public IActionResult SetProviderPrice(int providerId, int productId, decimal price)
         {
-            await _catalogRepo.SetProviderPrice(providerId, productId, price);
-            return Ok(new { message = "Price saved successfully!" });
+            try
+            {
+                var existing = db.ProviderPrices
+                    .Where(pp => pp.ProviderId == providerId && pp.ProductId == productId)
+                    .FirstOrDefault();
+
+                if (existing != null)
+                {
+                    existing.Price = price;
+                }
+                else
+                {
+                    db.ProviderPrices.Add(new ProviderPriceEntity
+                    {
+                        ProviderId = providerId,
+                        ProductId = productId,
+                        Price = price
+                    });
+                }
+
+                db.SaveChanges();
+
+                return Ok(new { message = "Price saved successfully!" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
     }
 }
+

@@ -1,84 +1,140 @@
+﻿using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
 
 namespace fyp2.Controllers
 {
-    // ============================================================================
-    // 👥 ALTERNATE CONTROLLER (/api/alternates)
-    // Endpoints for neighbours (residents) and backup colleagues (providers)
-    // ============================================================================
+    // /alternates  -  padosi / family / colleague jo delivery receive kar sakte hain
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/alternate")]
+    [Route("api/alternate")]
+    [Route("api/my/alternates")]
     [Route("api/alternates")]
     public class AlternateController : ControllerBase
     {
-        private readonly AlternateRepository _altRepo;
+        private readonly AppDbContext db;
 
-        public AlternateController(AlternateRepository altRepo)
+        public AlternateController(AppDbContext context)
         {
-            _altRepo = altRepo;
+            db = context;
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Returns list of alternates (neighbours or backup providers).
-        // 🔗 ROUTE: GET /api/alternates/user/1
-        // 📥 INPUTS: userId.
-        // 📤 RETURNS: Array of alternates added by this user.
-        // ========================================================================
+        // GET /alternates/user/1   -> user ke saare alternates, naya sab se pehle
         [HttpGet("user/{userId}")]
-        public async Task<IActionResult> GetByUser(int userId)
+        public IActionResult GetByUser(int userId)
         {
-            var list = await _altRepo.GetByUser(userId);
-            return Ok(list);
+            try
+            {
+                var list = db.Alternates
+                    .Where(a => a.UserId == userId)
+                    .OrderByDescending(a => a.AlternateId)
+                    .Select(a => new
+                    {
+                        a.AlternateId,
+                        a.UserId,
+                        a.UserRole,
+                        a.Name,
+                        a.Phone,
+                        a.Address,
+                        a.LocationNote,
+                        a.AlternateType,
+                        a.Status,
+                        a.CreatedAt
+                    })
+                    .ToList();
+
+                return Ok(list);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Adds a new alternate.
-        // 🔗 ROUTE: POST /api/alternates
-        // 📥 INPUTS: userId, userRole, name, phone, address, locationNote, alternateType.
-        // 💾 SAVES: Writes a new row to Alternate table.
-        // 📤 RETURNS: The newly created alternateId.
-        // ========================================================================
+        // POST /alternates?userId=1&userRole=RESIDENT&name=Ali&phone=0300...&alternateType=NEIGHBOUR
         [HttpPost]
-        public async Task<IActionResult> Create(
-            int userId, 
-            string userRole, 
-            string name, 
-            string phone, 
-            string? address = null, 
-            string? locationNote = null, 
+        public IActionResult Create(
+            int userId,
+            string userRole,
+            string name,
+            string phone,
+            string? address = null,
+            string? locationNote = null,
             string alternateType = "NEIGHBOUR")
         {
-            int altId = await _altRepo.Create(userId, userRole, name, phone, address, locationNote, alternateType);
-            return Ok(new { message = "Alternate added successfully!", alternateId = altId });
+            try
+            {
+                var alternate = new AlternateEntity
+                {
+                    UserId = userId,
+                    UserRole = userRole,
+                    Name = name,
+                    Phone = phone,
+                    Address = address,
+                    LocationNote = locationNote,
+                    AlternateType = alternateType,
+                    Status = "ACTIVE"
+                };
+
+                db.Alternates.Add(alternate);
+                db.SaveChanges();
+
+                return Ok(new { message = "Alternate added successfully!", alternateId = alternate.AlternateId });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Removes an alternate.
-        // 🔗 ROUTE: DELETE /api/alternates/1?userId=1
-        // 📥 INPUTS: id, userId.
-        // 💾 SAVES: Deletes row from Alternate table.
-        // 📤 RETURNS: Success message.
-        // ========================================================================
+        // DELETE /alternates/1?userId=1
         [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id, int userId)
+        public IActionResult Delete(int id, int userId)
         {
-            await _altRepo.Delete(id, userId);
-            return Ok(new { message = "Alternate removed successfully!" });
+            try
+            {
+                var alternate = db.Alternates
+                    .Where(a => a.AlternateId == id && a.UserId == userId)
+                    .FirstOrDefault();
+
+                if (alternate != null)
+                {
+                    db.Alternates.Remove(alternate);
+                    db.SaveChanges();
+                }
+
+                return Ok(new { message = "Alternate removed successfully!" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Updates status of an alternate (e.g., Accepting request).
-        // 🔗 ROUTE: PUT /api/alternates/1/status?status=ACTIVE
-        // 📥 INPUTS: id, status.
-        // 💾 SAVES: Updates status in Alternate table.
-        // 📤 RETURNS: Success message.
-        // ========================================================================
+        // PUT /alternates/1/status?status=ACTIVE
         [HttpPut("{id}/status")]
-        public async Task<IActionResult> UpdateStatus(int id, string status = "ACTIVE")
+        public IActionResult UpdateStatus(int id, string status = "ACTIVE")
         {
-            await _altRepo.UpdateStatus(id, status);
-            return Ok(new { message = "Alternate status updated", status });
+            try
+            {
+                var alternate = db.Alternates
+                    .Where(a => a.AlternateId == id)
+                    .FirstOrDefault();
+
+                if (alternate != null)
+                {
+                    alternate.Status = status;
+                    db.SaveChanges();
+                }
+
+                return Ok(new { message = "Alternate status updated", status });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
+
     }
 }
+

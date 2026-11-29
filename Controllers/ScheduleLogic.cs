@@ -1,10 +1,18 @@
+﻿// =============================================================================================
+//  ScheduleLogic = purani Repositories/ScheduleLogic.cs ki copy (naam badle hain).
+//  Isme database ka koi kaam nahi, sirf hisaab: din/time samajhna, capacity, price estimate.
+//  Repositories folder delete karne par ye file isliye zaroori hai.
+//
+//    ScheduleLogic -> ScheduleLogic     RequestGroup -> RequestGroup
+//    RequestItem   -> MyRequestItem       ShiftWindow  -> ShiftWindow      PriceLine -> PriceLine
+// =============================================================================================
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace fyp2.Repositories
+namespace fyp2.Controllers
 {
     // ============================================================================
-    // 🧠 SCHEDULE LOGIC  (one place for ALL the matching rules)
+    // ðŸ§  SCHEDULE LOGIC  (one place for ALL the matching rules)
     //
     // A resident request is made of "day groups". One group =
     //      days (Mon, Wed ...)  +  a time window (06:00 - 07:00)  +  the products wanted (Cow Milk 1 L ...)
@@ -19,7 +27,7 @@ namespace fyp2.Repositories
     // and the resident is inside the provider's service radius (checked in SQL).
     // ============================================================================
 
-    public class RequestItem
+    public class MyRequestItem
     {
         public string ProductName { get; set; } = "";
         public decimal Quantity { get; set; } = 1;
@@ -30,7 +38,7 @@ namespace fyp2.Repositories
         public List<string> Days { get; set; } = new();     // always 3 letters: Mon, Tue ...
         public string From { get; set; } = "06:00:00";      // HH:mm:ss
         public string To { get; set; } = "07:00:00";
-        public List<RequestItem> Items { get; set; } = new();
+        public List<MyRequestItem> Items { get; set; } = new();
     }
 
     public class ShiftWindow
@@ -86,7 +94,7 @@ namespace fyp2.Repositories
             if (s.Contains("weekday")) return Week.Take(5).ToList();
             if (s.Contains("weekend")) return Week.Skip(5).ToList();
 
-            var range = Regex.Match(s, @"^\s*([a-z]{3,9})\s*(?:-|–|\bto\b)\s*([a-z]{3,9})\s*$");
+            var range = Regex.Match(s, @"^\s*([a-z]{3,9})\s*(?:-|â€“|\bto\b)\s*([a-z]{3,9})\s*$");
             if (range.Success)
             {
                 string? a = NormalizeDay(range.Groups[1].Value);
@@ -194,7 +202,7 @@ namespace fyp2.Repositories
                     From = ToHms(from),
                     To = to.TotalHours >= 24 ? "23:59:00" : ToHms(to),
                     Items = g.Items.Where(i => !string.IsNullOrWhiteSpace(i.ProductName))
-                                   .Select(i => new RequestItem { ProductName = i.ProductName.Trim(), Quantity = i.Quantity <= 0 ? 1 : i.Quantity })
+                                   .Select(i => new MyRequestItem { ProductName = i.ProductName.Trim(), Quantity = i.Quantity <= 0 ? 1 : i.Quantity })
                                    .ToList(),
                 });
             }
@@ -239,7 +247,7 @@ namespace fyp2.Repositories
                     {
                         string name = Prop(ie, "productName", "name", "product")?.GetString() ?? "";
                         var q = Prop(ie, "quantity", "qty");
-                        g.Items.Add(new RequestItem { ProductName = name, Quantity = q.HasValue ? ReadDecimal(q.Value) : 1 });
+                        g.Items.Add(new MyRequestItem { ProductName = name, Quantity = q.HasValue ? ReadDecimal(q.Value) : 1 });
                     }
                 list.Add(g);
             }
@@ -394,3 +402,5 @@ namespace fyp2.Repositories
         }
     }
 }
+
+

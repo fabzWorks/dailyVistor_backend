@@ -1,134 +1,479 @@
+﻿using System.Text.Json;
+using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using System.Text.Json;
-using fyp2.Repositories;
 
 namespace fyp2.Controllers
 {
-    // ============================================================================
-    // 📋 SUBSCRIPTION CONTROLLER (/api/subscriptions)
-    // Endpoints for active contracts between residents and providers
-    // ============================================================================
+    // /subscriptions  -  resident aur provider ke beech chal rahi service (kab, kitne ka, kis time)
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/subscription")]
+    [Route("api/subscription")]
+    [Route("api/my/subscriptions")]
     [Route("api/subscriptions")]
     public class SubscriptionController : ControllerBase
     {
-        private readonly SubscriptionRepository _subRepo;
+        private readonly AppDbContext db;
 
-        public SubscriptionController(SubscriptionRepository subRepo)
+        public SubscriptionController(AppDbContext context)
         {
-            _subRepo = subRepo;
+            db = context;
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Fetches details of 1 subscription by its ID.
-        // 🔗 ROUTE: GET /api/subscriptions/1
-        // 📥 INPUTS: id (subscription ID).
-        // 📤 RETURNS: Full subscription information.
-        // ========================================================================
+        // GET /subscriptions/1
         [HttpGet("{id}")]
-        public async Task<IActionResult> GetById(int id)
+        public IActionResult GetById(int id)
         {
-            var sub = await _subRepo.GetById(id);
-            if (sub == null) return NotFound(new { message = "Subscription not found" });
-            return Ok(sub);
+            try
+            {
+                // Subscription + resident (User) + Service ko jodo
+                var sub = (from s in db.Subscriptions
+                           join u in db.Users on s.ResidentId equals u.UserId
+                           join srv in db.Services on s.ServiceId equals srv.ServiceId
+                           where s.SubscriptionId == id
+                           select new
+                           {
+                               SubscriptionId = s.SubscriptionId,
+                               RequestId = s.RequestId,
+                               ResidentId = s.ResidentId,
+                               ResidentName = u.UserName,
+                               ResidentContact = u.ContactNo,
+                               ProviderId = s.ProviderId,
+                               ServiceId = s.ServiceId,
+                               ServiceName = srv.ServiceName,
+                               ProductDetails = s.ProductDetails,
+                               Schedule = s.Schedule,
+                               VisitTime = s.VisitTime,
+                               VisitEndTime = s.VisitEndTime,
+                               DailyRate = s.DailyRate,
+                               GroupsJson = s.GroupsJson,
+                               StartDate = s.StartDate,
+                               Status = s.Status,
+                               CreatedAt = s.CreatedAt
+                           }).FirstOrDefault();
+
+                if (sub == null)
+                {
+                    return NotFound(new { message = "Subscription not found" });
+                }
+
+                return Ok(sub);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Gets all subscriptions belonging to a resident.
-        // 🔗 ROUTE: GET /api/subscriptions/resident/1
-        // 📥 INPUTS: residentId.
-        // 📤 RETURNS: Array of resident subscriptions.
-        // ========================================================================
+        // GET /subscriptions/resident/1   -> resident ki saari services (provider ki details ke saath)
         [HttpGet("resident/{residentId}")]
-        public async Task<IActionResult> GetByResident(int residentId)
+        public IActionResult GetByResident(int residentId)
         {
-            var subs = await _subRepo.GetByResident(residentId);
-            return Ok(subs);
+            try
+            {
+                DateTime today = DateTime.Today;
+
+                var subs = (from s in db.Subscriptions
+                            join srv in db.Services on s.ServiceId equals srv.ServiceId
+                            where s.ResidentId == residentId
+                            orderby s.SubscriptionId descending
+select new
+                            {
+                                s.SubscriptionId,
+                                s.RequestId,
+                                s.ResidentId,
+                                s.ProviderId,
+                                s.ProductDetails,
+                                s.Schedule,
+                                s.VisitTime,
+                                s.VisitEndTime,
+                                s.DailyRate,
+                                s.GroupsJson,
+                                s.StartDate,
+                                s.ServiceId,
+                                s.Status,
+                                s.CreatedAt,
+                                ServiceName = srv.ServiceName
+                            }).ToList();
+
+                // Provider, uska user, address, out-of-station, alternate aur aaj ki attendance - sab ek ek baar mangwa lo
+                var providerIds = subs.Select(x => x.ProviderId).Distinct().ToList();
+                var providers = db.ServiceProviders
+                    .Where(sp => providerIds.Contains(sp.ProviderId))
+                    .Select(sp => new
+                    {
+                        sp.ProviderId,
+                        sp.UserId
+                    })
+                    .ToList();
+
+                var providerUserIds = providers.Select(sp => sp.UserId).Distinct().ToList();
+                var users = db.Users
+                    .Where(u => providerUserIds.Contains(u.UserId))
+                    .Select(u => new
+                    {
+                        u.UserId,
+                        u.UserName,
+                        u.ContactNo
+                    })
+                    .ToList();
+                var addresses = Helpers.LatestAddresses(db, providerUserIds);
+
+                var oosList = db.OutOfStations
+                    .Where(o => providerUserIds.Contains(o.UserId) && o.Status == "ACTIVE")
+                    .OrderByDescending(o => o.OosId)
+                    .Select(o => new
+                    {
+                        o.UserId,
+                        o.AlternateId,
+                        o.Action,
+                        o.StartDate,
+                        o.EndDate
+                    })
+                    .ToList();
+
+                var alternateIds = oosList.Where(o => o.AlternateId != null).Select(o => o.AlternateId!.Value).Distinct().ToList();
+                var alternates = db.Alternates
+                    .Where(a => alternateIds.Contains(a.AlternateId))
+                    .Select(a => new
+                    {
+                        a.AlternateId,
+                        a.Name,
+                        a.Phone,
+                        a.Address
+                    })
+                    .ToList();
+
+                var subIds = subs.Select(x => x.SubscriptionId).ToList();
+                var attendance = db.Attendances
+                    .Where(a => a.AttendanceDate == today && subIds.Contains(a.SubscriptionId))
+                    .Select(a => new
+                    {
+                        a.SubscriptionId,
+                        a.VisitStatus,
+                        a.Status
+                    })
+                    .ToList();
+
+                var result = new List<object>();
+
+                foreach (var x in subs)
+                {
+                    var s = x;
+                    var sp = providers.FirstOrDefault(p => p.ProviderId == s.ProviderId);
+                    var up = sp == null ? null : users.FirstOrDefault(u => u.UserId == sp.UserId);
+
+                    AddressEntity? pa = null;
+                    if (up != null)
+                    {
+                        addresses.TryGetValue(up.UserId, out pa);
+                    }
+
+                    var oos = sp == null ? null : oosList.FirstOrDefault(o => o.UserId == sp.UserId);
+                    var alt = oos?.AlternateId == null ? null : alternates.FirstOrDefault(a => a.AlternateId == oos.AlternateId);
+                    var att = attendance.FirstOrDefault(a => a.SubscriptionId == s.SubscriptionId);
+
+                    result.Add(new
+                    {
+                        SubscriptionId = s.SubscriptionId,
+                        RequestId = s.RequestId,
+                        ResidentId = s.ResidentId,
+                        ProviderId = s.ProviderId,
+                        ProviderUserId = sp?.UserId,
+                        ProviderName = up?.UserName,
+                        ProviderContact = up?.ContactNo,
+                        ProviderAddress = Helpers.JoinAddress(pa),
+                        GroupsJson = s.GroupsJson,
+                        StartDate = s.StartDate,
+                        ServiceId = s.ServiceId,
+                        ServiceName = x.ServiceName,
+                        ProductDetails = s.ProductDetails,
+                        Schedule = s.Schedule,
+                        VisitTime = s.VisitTime,
+                        VisitEndTime = s.VisitEndTime,
+                        DailyRate = s.DailyRate,
+                        Status = s.Status,
+                        CreatedAt = s.CreatedAt,
+                        ProviderIsOutOfStation = oos != null ? 1 : 0,
+                        ProviderOosAction = oos?.Action,
+                        ProviderAlternateName = alt?.Name,
+                        ProviderAlternatePhone = alt?.Phone,
+                        VisitStatus = att?.VisitStatus ?? "UPCOMING",
+                        AttendanceStatus = att?.Status ?? "PENDING"
+                    });
+                }
+
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Gets all clients/subscriptions assigned to a provider.
-        // 🔗 ROUTE: GET /api/subscriptions/provider/1
-        // 📥 INPUTS: providerId.
-        // 📤 RETURNS: Array of provider client subscriptions.
-        // ========================================================================
+        // GET /subscriptions/provider/1   -> provider ke saare clients
         [HttpGet("provider/{providerId}")]
-        public async Task<IActionResult> GetByProvider(int providerId)
+        public IActionResult GetByProvider(int providerId)
         {
-            var subs = await _subRepo.GetByProvider(providerId);
-            return Ok(subs);
+            try
+            {
+                DateTime today = DateTime.Today;
+
+                var subs = (from s in db.Subscriptions
+                            join u in db.Users on s.ResidentId equals u.UserId
+                            join srv in db.Services on s.ServiceId equals srv.ServiceId
+                            where s.ProviderId == providerId
+                            orderby s.SubscriptionId descending
+                            select new
+                            {
+                                s.SubscriptionId,
+                                s.RequestId,
+                                s.ResidentId,
+                                s.ProviderId,
+                                s.ProductDetails,
+                                s.Schedule,
+                                s.VisitTime,
+                                s.VisitEndTime,
+                                s.DailyRate,
+                                s.GroupsJson,
+                                s.StartDate,
+                                s.ServiceId,
+                                s.Status,
+                                s.CreatedAt,
+                                ResidentName = u.UserName,
+                                ResidentContact = u.ContactNo,
+                                ServiceName = srv.ServiceName
+                            }).ToList();
+
+                var providerUserId = db.ServiceProviders
+                    .Where(sp => sp.ProviderId == providerId)
+                    .Select(sp => (int?)sp.UserId)
+                    .FirstOrDefault();
+
+                var residentIds = subs.Select(x => x.ResidentId).Distinct().ToList();
+                var addresses = Helpers.LatestAddresses(db, residentIds);
+
+                // Resident ki chutti (out of station) aur uska alternate
+                var oosList = db.OutOfStations
+                    .Where(o => residentIds.Contains(o.UserId) && o.Status == "ACTIVE")
+                    .OrderByDescending(o => o.OosId)
+                    .Select(o => new
+                    {
+                        o.UserId,
+                        o.AlternateId,
+                        o.Action,
+                        o.StartDate,
+                        o.EndDate
+                    })
+                    .ToList();
+
+                var alternateIds = oosList.Where(o => o.AlternateId != null).Select(o => o.AlternateId!.Value).Distinct().ToList();
+                var alternates = db.Alternates
+                    .Where(a => alternateIds.Contains(a.AlternateId))
+                    .Select(a => new
+                    {
+                        a.AlternateId,
+                        a.Name,
+                        a.Phone,
+                        a.Address
+                    })
+                    .ToList();
+
+                var subIds = subs.Select(x => x.SubscriptionId).ToList();
+                var attendance = db.Attendances
+                    .Where(a => a.AttendanceDate == today && subIds.Contains(a.SubscriptionId))
+                    .Select(a => new
+                    {
+                        a.SubscriptionId,
+                        a.VisitStatus,
+                        a.Status
+                    })
+                    .ToList();
+
+                var result = new List<object>();
+
+                foreach (var x in subs)
+                {
+                    var s = x;
+                    addresses.TryGetValue(s.ResidentId, out var a);
+
+                    var oos = oosList.FirstOrDefault(o => o.UserId == s.ResidentId);
+                    var alt = oos?.AlternateId == null ? null : alternates.FirstOrDefault(z => z.AlternateId == oos.AlternateId);
+                    var att = attendance.FirstOrDefault(z => z.SubscriptionId == s.SubscriptionId);
+
+                    string address = Helpers.JoinAddress(a);
+
+                    result.Add(new
+                    {
+                        SubscriptionId = s.SubscriptionId,
+                        RequestId = s.RequestId,
+                        ResidentId = s.ResidentId,
+                        ResidentName = x.ResidentName,
+                        ResidentContact = x.ResidentContact,
+                        ResidentAddress = address == "" ? "Address not added" : address,
+                        ResidentLatitude = a?.Latitude,
+                        ResidentLongitude = a?.Longitude,
+                        ProviderId = s.ProviderId,
+                        ProviderUserId = providerUserId,
+                        ServiceId = s.ServiceId,
+                        ServiceName = x.ServiceName,
+                        ProductDetails = s.ProductDetails,
+                        Schedule = s.Schedule,
+                        VisitTime = s.VisitTime,
+                        VisitEndTime = s.VisitEndTime,
+                        DailyRate = s.DailyRate,
+                        Status = s.Status,
+                        CreatedAt = s.CreatedAt,
+                        IsOutOfStation = oos != null ? 1 : 0,
+                        OosAction = oos?.Action,
+                        OosStartDate = oos?.StartDate,
+                        OosEndDate = oos?.EndDate,
+                        AlternateName = alt?.Name,
+                        AlternatePhone = alt?.Phone,
+                        AlternateAddress = alt?.Address,
+                        GroupsJson = s.GroupsJson,
+                        StartDate = s.StartDate,
+                        VisitStatus = att?.VisitStatus ?? "UPCOMING",
+                        AttendanceStatus = att?.Status ?? "PENDING"
+                    });
+                }
+
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Creates a new active subscription (called when provider accepts a request).
-        // 🔗 ROUTE: POST /api/subscriptions
-        // 📥 INPUTS: residentId, providerId, serviceId, productDetails, schedule, visitTime, visitEndTime, dailyRate, requestId.
-        // 💾 SAVES: Creates a new row in Subscription table and marks ServiceRequest as 'ACCEPTED'.
-        // 📤 RETURNS: The new subscriptionId.
-        // ========================================================================
+        // POST /subscriptions
+        // body: { residentId, providerId, serviceId, productDetails, schedule, visitTime, visitEndTime, dailyRate, requestId }
+        // Naya subscription banata hai. requestId ho to us ServiceRequest ko ACCEPTED kar deta hai.
         [HttpPost]
-        public async Task<IActionResult> Create([FromBody] JsonElement body)
+        public IActionResult Create([FromBody] JsonElement body)
         {
-            int residentId = 1;
-            if (body.TryGetProperty("residentId", out var rProp))
+            try
             {
-                if (rProp.ValueKind == JsonValueKind.Number) residentId = rProp.GetInt32();
-                else if (int.TryParse(rProp.GetString(), out var rParsed)) residentId = rParsed;
-            }
+                var sub = new SubscriptionEntity
+                {
+                    RequestId = ReadNullableInt(body, "requestId"),
+                    ResidentId = ReadInt(body, "residentId", 1),
+                    ProviderId = ReadInt(body, "providerId", 1),
+                    ServiceId = ReadInt(body, "serviceId", 1),
+                    StartDate = DateTime.Today,
+                    ProductDetails = ReadString(body, "productDetails", "Daily Service"),
+                    Schedule = ReadString(body, "schedule", "Daily"),
+                    VisitTime = ReadString(body, "visitTime", "07:00 AM"),
+                    VisitEndTime = ReadString(body, "visitEndTime", "08:00 AM"),
+                    DailyRate = ReadDecimal(body, "dailyRate", 200.00m),
+                    Status = "ACTIVE"
+                };
 
-            int providerId = 1;
-            if (body.TryGetProperty("providerId", out var pProp))
+                db.Subscriptions.Add(sub);
+
+                // Request se bana hai to request ko ACCEPTED kar do
+                if (sub.RequestId.HasValue)
+                {
+                    var request = db.ServiceRequests
+                    .Where(r => r.RequestId == sub.RequestId.Value)
+                    .FirstOrDefault();
+                    if (request != null)
+                    {
+                        request.Status = "ACCEPTED";
+                    }
+                }
+
+                db.SaveChanges();
+
+                return Ok(new { message = "Subscription activated successfully!", subscriptionId = sub.SubscriptionId });
+            }
+            catch (Exception ex)
             {
-                if (pProp.ValueKind == JsonValueKind.Number) providerId = pProp.GetInt32();
-                else if (int.TryParse(pProp.GetString(), out var pParsed)) providerId = pParsed;
+                return StatusCode(500, ex.Message);
             }
-
-            int serviceId = 1;
-            if (body.TryGetProperty("serviceId", out var sProp))
-            {
-                if (sProp.ValueKind == JsonValueKind.Number) serviceId = sProp.GetInt32();
-                else if (int.TryParse(sProp.GetString(), out var sParsed)) serviceId = sParsed;
-            }
-
-            string productDetails = body.TryGetProperty("productDetails", out var pdProp) ? (pdProp.GetString() ?? "Daily Service") : "Daily Service";
-            string schedule = body.TryGetProperty("schedule", out var schProp) ? (schProp.GetString() ?? "Daily") : "Daily";
-            string visitTime = body.TryGetProperty("visitTime", out var vtProp) ? (vtProp.GetString() ?? "07:00 AM") : "07:00 AM";
-            string visitEndTime = body.TryGetProperty("visitEndTime", out var vetProp) ? (vetProp.GetString() ?? "08:00 AM") : "08:00 AM";
-
-            decimal dailyRate = 200.00m;
-            if (body.TryGetProperty("dailyRate", out var drProp))
-            {
-                if (drProp.ValueKind == JsonValueKind.Number) dailyRate = drProp.GetDecimal();
-                else if (decimal.TryParse(drProp.GetString(), out var drParsed)) dailyRate = drParsed;
-            }
-
-            int? requestId = null;
-            if (body.TryGetProperty("requestId", out var reqProp) && reqProp.ValueKind != JsonValueKind.Null)
-            {
-                if (reqProp.ValueKind == JsonValueKind.Number) requestId = reqProp.GetInt32();
-                else if (int.TryParse(reqProp.GetString(), out var reqParsed)) requestId = reqParsed;
-            }
-
-            int subId = await _subRepo.Create(
-                requestId, residentId, providerId, serviceId,
-                productDetails, schedule, visitTime, visitEndTime, dailyRate
-            );
-            return Ok(new { message = "Subscription activated successfully!", subscriptionId = subId });
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Pauses or completes a subscription.
-        // 🔗 ROUTE: PUT /api/subscriptions/1/status?status=PAUSED
-        // 📥 INPUTS: id, status ('ACTIVE', 'PAUSED', 'COMPLETED').
-        // 💾 SAVES: Updates status column in Subscription table.
-        // 📤 RETURNS: Success message.
-        // ========================================================================
+        // PUT /subscriptions/1/status?status=PAUSED     (ACTIVE / PAUSED / COMPLETED)
         [HttpPut("{id}/status")]
-        public async Task<IActionResult> UpdateStatus(int id, string status = "ACTIVE")
+        public IActionResult UpdateStatus(int id, string status = "ACTIVE")
         {
-            await _subRepo.UpdateStatus(id, status);
-            return Ok(new { message = $"Subscription status updated to {status}" });
+            try
+            {
+                var sub = db.Subscriptions
+                    .Where(s => s.SubscriptionId == id)
+                    .FirstOrDefault();
+
+                if (sub != null)
+                {
+                    sub.Status = status;
+                    db.SaveChanges();
+                }
+
+                return Ok(new { message = $"Subscription status updated to {status}" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // =====================================================================
+        // JSON body se value padhne ke chhote helper (number ya "number" text, dono chalte hain)
+        // =====================================================================
+        private static int ReadInt(JsonElement body, string name, int fallback)
+        {
+            return ReadNullableInt(body, name) ?? fallback;
+        }
+
+        private static int? ReadNullableInt(JsonElement body, string name)
+        {
+            if (!body.TryGetProperty(name, out var prop))
+            {
+                return null;
+            }
+
+            if (prop.ValueKind == JsonValueKind.Number)
+            {
+                return prop.GetInt32();
+            }
+
+            if (prop.ValueKind == JsonValueKind.String && int.TryParse(prop.GetString(), out int parsed))
+            {
+                return parsed;
+            }
+
+            return null;
+        }
+
+        private static decimal ReadDecimal(JsonElement body, string name, decimal fallback)
+        {
+            if (!body.TryGetProperty(name, out var prop))
+            {
+                return fallback;
+            }
+
+            if (prop.ValueKind == JsonValueKind.Number)
+            {
+                return prop.GetDecimal();
+            }
+
+            if (prop.ValueKind == JsonValueKind.String && decimal.TryParse(prop.GetString(), out decimal parsed))
+            {
+                return parsed;
+            }
+
+            return fallback;
+        }
+
+        private static string ReadString(JsonElement body, string name, string fallback)
+        {
+            if (body.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String)
+            {
+                return prop.GetString() ?? fallback;
+            }
+
+            return fallback;
         }
     }
 }
+

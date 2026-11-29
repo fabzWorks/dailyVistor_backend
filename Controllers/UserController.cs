@@ -1,174 +1,286 @@
+﻿using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
 
 namespace fyp2.Controllers
 {
+    // /user  -  user ka account, profile (name, email, address, provider ki details) aur alert radius
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/user")]
+    [Route("api/user")]
     public class UserController : ControllerBase
     {
-        private readonly UserRepository _userRepo;
+        private readonly AppDbContext db;
 
-        public UserController(UserRepository userRepo)
+        public UserController(AppDbContext context)
         {
-            _userRepo = userRepo;
+            db = context;
         }
 
+        // POST /user?userName=Ali&userEmail=ali@x.com&userPassword=123456&role=RESIDENT
         [HttpPost]
-        public async Task<IActionResult> Create(string userName, string userEmail, string userPassword, string role = "RESIDENT", string? gender = null, string? contactNo = null)
+        public IActionResult Create(string userName, string userEmail, string userPassword, string role = "RESIDENT", string? gender = null, string? contactNo = null)
         {
             if (string.IsNullOrWhiteSpace(userEmail) || string.IsNullOrWhiteSpace(userPassword))
             {
                 return BadRequest(new { message = "Email and password are required." });
             }
 
-            var existingUser = await _userRepo.GetUserByEmail(userEmail);
-            if (existingUser != null)
+            try
             {
-                return BadRequest(new { message = "Email already registered." });
-            }
-
-            int id = await _userRepo.CreateUser(userName, userEmail, userPassword, role, gender, contactNo);
-            return CreatedAtAction(nameof(GetById), new { id }, new { message = "User created successfully", userId = id });
-        }
-
-        [HttpGet]
-        public async Task<IActionResult> GetAll()
-        {
-            var users = await _userRepo.GetAllUsers();
-            return Ok(users);
-        }
-
-        [HttpGet("{id}")]
-        public async Task<IActionResult> GetById(int id)
-        {
-            var user = await _userRepo.GetUserById(id);
-            if (user == null)
-            {
-                return NotFound(new { message = $"User with ID {id} not found" });
-            }
-            return Ok(user);
-        }
-
-        [HttpPut("{id}")]
-        public async Task<IActionResult> Update(int id, string userName, string? gender = null, string? contactNo = null)
-        {
-            var rows = await _userRepo.UpdateUser(id, userName, null, null, gender, contactNo);
-            if (rows == 0)
-            {
-                return NotFound(new { message = $"User with ID {id} not found" });
-            }
-            return Ok(new { message = "User updated successfully" });
-        }
-
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Returns EVERYTHING the Edit Profile screen needs in one call:
-        //    the user (name, email, phone, gender), the saved address / map location and,
-        //    for a PROVIDER, the service radius, service and all shifts (with their days).
-        // 🔗 ROUTE: GET /api/user/{id}/profile
-        // 📤 RETURNS: { userId, name, email, gender, contactNo, role, address, provider, shifts }
-        // ========================================================================
-        [HttpGet("{id}/profile")]
-        public async Task<IActionResult> GetFullProfile(
-            int id,
-            [FromServices] AddressRepository addressRepo,
-            [FromServices] ServiceProviderRepository providerRepo,
-            [FromServices] ShiftRepository shiftRepo)
-        {
-            var user = await _userRepo.GetUserById(id);
-            if (user == null)
-            {
-                return NotFound(new { message = $"User with ID {id} not found" });
-            }
-
-            // newest saved address = the user's current location
-            object? address = null;
-            dynamic? addr = (await addressRepo.GetByUserId(id)).FirstOrDefault();
-            if (addr != null)
-            {
-                address = new
+                if (db.Users.Any(u => u.UserEmail == userEmail))
                 {
-                    addressId = (int)addr.AddressId,
-                    latitude = (decimal)addr.Latitude,
-                    longitude = (decimal)addr.Longitude,
-                    country = (string?)addr.Country,
-                    province = (string?)addr.Province,
-                    city = (string?)addr.City,
-                    area = (string?)addr.Area,
-                    addressLine = (string?)addr.AddressLine
+                    return BadRequest(new { message = "Email already registered." });
+                }
+
+                var user = new UserEntity
+                {
+                    UserName = userName,
+                    UserEmail = userEmail,
+                    UserPassword = userPassword,
+                    Gender = gender,
+                    ContactNo = contactNo,
+                    Role = role
                 };
+
+                db.Users.Add(user);
+                db.SaveChanges();
+
+                int id = user.UserId;
+                return CreatedAtAction(nameof(GetById), new { id }, new { message = "User created successfully", userId = id });
             }
-
-            object? provider = null;
-            var shifts = new List<object>();
-            var products = new List<object>();
-            if ((string)user.role == "PROVIDER")
+            catch (Exception ex)
             {
-                dynamic? p = await providerRepo.GetByUserId(id);
-                if (p != null)
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // GET /user
+        [HttpGet]
+        public IActionResult GetAll()
+        {
+            try
+            {
+                var users = db.Users
+                    .OrderBy(u => u.UserId)
+                    .Select(u => new
+                    {
+                        user_id = u.UserId,
+                        user_name = u.UserName,
+                        user_email = u.UserEmail,
+                        gender = u.Gender,
+                        contact_no = u.ContactNo,
+                        role = u.Role,
+                        alert_radius_meters = u.AlertRadiusMeters,
+                        created_at = u.CreatedAt
+                    })
+                    .ToList();
+
+                return Ok(users);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // GET /user/1
+        [HttpGet("{id}")]
+        public IActionResult GetById(int id)
+        {
+            try
+            {
+                var user = db.Users
+                    .Where(u => u.UserId == id)
+                    .Select(u => new
+                    {
+                        user_id = u.UserId,
+                        user_name = u.UserName,
+                        user_email = u.UserEmail,
+                        gender = u.Gender,
+                        contact_no = u.ContactNo,
+                        role = u.Role,
+                        alert_radius_meters = u.AlertRadiusMeters,
+                        created_at = u.CreatedAt
+                    })
+                    .FirstOrDefault();
+
+                if (user == null)
                 {
-                    int providerId = (int)p.ProviderId;
-                    provider = new
-                    {
-                        providerId,
-                        serviceId = (int)p.ServiceId,
-                        serviceName = (string)p.ServiceName,
-                        serviceRadiusKm = (int)p.ServiceRadiusKm,
-                        rating = Convert.ToDecimal(p.Rating)
-                    };
+                    return NotFound(new { message = $"User with ID {id} not found" });
+                }
 
-                    foreach (var pr in await providerRepo.GetProductCatalog(providerId))
-                    {
-                        products.Add(new
-                        {
-                            productId = (int)pr.ProductId,
-                            productName = (string)pr.ProductName,
-                            unit = (string)pr.Unit,
-                            language = (string?)pr.Language,
-                            offered = Convert.ToInt32(pr.Offered) == 1,
-                            price = pr.Price == null ? (decimal?)null : Convert.ToDecimal(pr.Price)
-                        });
-                    }
+                return Ok(user);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
 
-                    foreach (var s in await shiftRepo.GetByProviderId(providerId))
+        // PUT /user/1?userName=Ali&gender=Male&contactNo=0300...
+        // Jo cheez nahi bheji (gender, contactNo) wo purani hi rehti hai
+        [HttpPut("{id}")]
+        public IActionResult Update(int id, string userName, string? gender = null, string? contactNo = null)
+        {
+            try
+            {
+                var user = db.Users
+                    .Where(u => u.UserId == id)
+                    .FirstOrDefault();
+
+                if (user == null)
+                {
+                    return NotFound(new { message = $"User with ID {id} not found" });
+                }
+
+                user.UserName = userName;
+                user.Gender = gender ?? user.Gender;
+                user.ContactNo = contactNo ?? user.ContactNo;
+                db.SaveChanges();
+
+                return Ok(new { message = "User updated successfully" });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // GET /user/1/profile
+        // Edit Profile screen ko jo kuch chahiye ek hi call mein: user, address, aur provider ho to
+        // radius, service, shifts aur products.
+        [HttpGet("{id}/profile")]
+        public IActionResult GetFullProfile(int id)
+        {
+            try
+            {
+                var user = db.Users
+                    .Where(u => u.UserId == id)
+                    .Select(u => new
                     {
-                        shifts.Add(new
+                        u.UserId,
+                        u.UserName,
+                        u.UserEmail,
+                        u.Gender,
+                        u.ContactNo,
+                        u.Role
+                    })
+                    .FirstOrDefault();
+
+                if (user == null)
+                {
+                    return NotFound(new { message = $"User with ID {id} not found" });
+                }
+
+                // Sab se naya address = user ki maujooda location
+                var address = db.Addresses
+                    .Where(a => a.UserId == id)
+                    .OrderByDescending(a => a.AddressId)
+                    .Select(a => new
+                    {
+                        addressId = a.AddressId,
+                        latitude = a.Latitude,
+                        longitude = a.Longitude,
+                        country = a.Country,
+                        province = a.Province,
+                        city = a.City,
+                        area = a.Area,
+                        addressLine = a.AddressLine
+                    })
+                    .FirstOrDefault();
+
+                object? provider = null;
+                var shifts = new List<object>();
+                var products = new List<object>();
+
+                if (user.Role == "PROVIDER")
+                {
+                    var p = (from sp in db.ServiceProviders
+                             join s in db.Services on sp.ServiceId equals s.ServiceId
+                             where sp.UserId == id
+                             select new
+                             {
+                                 ProviderId = sp.ProviderId,
+                                 ServiceId = sp.ServiceId,
+                                 ServiceName = s.ServiceName,
+                                 ServiceRadiusKm = sp.ServiceRadiusKm,
+                                 Rating = sp.Rating
+                             }).FirstOrDefault();
+
+                    if (p != null)
+                    {
+                        provider = new
                         {
-                            shiftId = (int)s.ShiftId,
-                            label = (string?)s.Label,
-                            startTime = ((TimeSpan)s.StartTime).ToString(@"hh\:mm"),
-                            endTime = ((TimeSpan)s.EndTime).ToString(@"hh\:mm"),
-                            days = (string)s.Days
-                        });
+                            providerId = p.ProviderId,
+                            serviceId = p.ServiceId,
+                            serviceName = p.ServiceName,
+                            serviceRadiusKm = p.ServiceRadiusKm,
+                            rating = p.Rating
+                        };
+
+                        // Provider ki service ke saare products (Offered = usne price rakhi hai)
+                        var catalog = (from pr in db.Products
+                                       where pr.ServiceId == p.ServiceId
+                                       join pp in db.ProviderPrices.Where(x => x.ProviderId == p.ProviderId)
+                                            on pr.ProductId equals pp.ProductId into priceGroup
+                                       from pp in priceGroup.DefaultIfEmpty()
+                                       orderby pr.ProductId
+                                       select new
+                                       {
+                                           productId = pr.ProductId,
+                                           productName = pr.ProductName,
+                                           unit = pr.Unit,
+                                           language = pr.Language,
+                                           offered = pp != null,
+                                           price = pp != null ? (decimal?)pp.Price : null
+                                       }).ToList();
+
+                        products.AddRange(catalog);
+
+                        // StartTime/EndTime ka text format database mein nahi ho sakta, isliye pehle list banti hai
+                        var shiftRows = db.Shifts
+                            .Where(s => s.ProviderId == p.ProviderId)
+                            .OrderBy(s => s.ShiftId)
+                            .Select(s => new { s.ShiftId, s.Label, s.StartTime, s.EndTime, s.Days })
+                            .ToList();
+
+                        shifts.AddRange(shiftRows.Select(s => new
+                        {
+                            shiftId = s.ShiftId,
+                            label = s.Label,
+                            startTime = s.StartTime.ToString(@"hh\:mm"),
+                            endTime = s.EndTime.ToString(@"hh\:mm"),
+                            days = s.Days
+                        }));
                     }
                 }
-            }
 
-            return Ok(new
+                return Ok(new
+                {
+                    userId = user.UserId,
+                    name = user.UserName,
+                    email = user.UserEmail,
+                    gender = user.Gender,
+                    contactNo = user.ContactNo,
+                    role = user.Role,
+                    address,
+                    provider,
+                    shifts,
+                    products
+                });
+            }
+            catch (Exception ex)
             {
-                userId = (int)user.user_id,
-                name = (string)user.user_name,
-                email = (string)user.user_email,
-                gender = (string?)user.gender,
-                contactNo = (string?)user.contact_no,
-                role = (string)user.role,
-                address,
-                provider,
-                shifts,
-                products
-            });
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Updates user profile, address, and provider details.
-        // 🔗 ROUTE: PUT /api/user/{id}/profile
-        // 📥 INPUTS: userName, userEmail, userPassword, gender, contactNo, addressLine, city, area, latitude, longitude, serviceId, serviceRadiusKm.
-        //            Everything except userName is optional: what is NOT sent stays as it was.
-        // 💾 SAVES: Updates User, Address, and ServiceProvider tables in MySQL.
-        // 📤 RETURNS: Updated user and success message.
-        // ========================================================================
+        // PUT /user/1/profile?userName=Ali&city=Rawalpindi&latitude=33.6&longitude=73.0
+        // Sirf userName zaroori hai, jo cheez nahi bheji wo purani hi rehti hai.
+        // User, Address aur ServiceProvider teeno tables ek saath update hote hain.
         [HttpPut("{id}/profile")]
-        public async Task<IActionResult> UpdateFullProfile(
+        public IActionResult UpdateFullProfile(
             int id,
             string userName,
             string? userEmail = null,
@@ -183,135 +295,217 @@ namespace fyp2.Controllers
             decimal? latitude = null,
             decimal? longitude = null,
             int? serviceId = null,
-            int? serviceRadiusKm = null,
-            [FromServices] AddressRepository? addressRepo = null,
-            [FromServices] ServiceProviderRepository? providerRepo = null)
+            int? serviceRadiusKm = null)
         {
-            // ---- 1. Check everything BEFORE saving anything (so a bad value never saves half the profile) ----
-            if (string.IsNullOrWhiteSpace(userName))
+            try
             {
-                return BadRequest(new { message = "Name is required." });
-            }
-
-            var current = await _userRepo.GetUserById(id);
-            if (current == null)
-            {
-                return NotFound(new { message = $"User with ID {id} not found" });
-            }
-
-            if (string.IsNullOrWhiteSpace(userEmail))
-            {
-                userEmail = null;                       // not sent -> keep the old email
-            }
-            else
-            {
-                userEmail = userEmail.Trim();
-                var sameEmail = await _userRepo.GetUserByEmail(userEmail);
-                if (sameEmail != null && (int)sameEmail.user_id != id)
+                // ---- 1. Pehle sab check karo, taake galat value se aadha profile save na ho ----
+                if (string.IsNullOrWhiteSpace(userName))
                 {
-                    return BadRequest(new { message = "Email already registered." });
+                    return BadRequest(new { message = "Name is required." });
                 }
-            }
 
-            if (string.IsNullOrEmpty(userPassword))
-            {
-                userPassword = null;                    // not sent -> keep the old password
-            }
-            else if (userPassword.Length < 6)
-            {
-                return BadRequest(new { message = "Password must be at least 6 characters." });
-            }
+                var user = db.Users
+                    .Where(u => u.UserId == id)
+                    .FirstOrDefault();
 
-            if (serviceRadiusKm.HasValue && (serviceRadiusKm.Value < 1 || serviceRadiusKm.Value > 100))
-            {
-                return BadRequest(new { message = "Service radius must be between 1 and 100 km." });
-            }
+                if (user == null)
+                {
+                    return NotFound(new { message = $"User with ID {id} not found" });
+                }
 
-            // The service (milk / garbage / newspaper) is fixed at sign-up and can not be changed from the profile.
-            if (serviceId.HasValue && providerRepo != null)
-            {
-                dynamic? existing = await providerRepo.GetByUserId(id);
-                if (existing != null && serviceId.Value != (int)existing.ServiceId)
+                if (string.IsNullOrWhiteSpace(userEmail))
+                {
+                    userEmail = null;                       // nahi bheji -> purani email
+                }
+                else
+                {
+                    userEmail = userEmail.Trim();
+                    string newEmail = userEmail;
+
+                    bool taken = db.Users.Any(u => u.UserEmail == newEmail && u.UserId != id);
+                    if (taken)
+                    {
+                        return BadRequest(new { message = "Email already registered." });
+                    }
+                }
+
+                if (string.IsNullOrEmpty(userPassword))
+                {
+                    userPassword = null;                    // nahi bheja -> purana password
+                }
+                else if (userPassword.Length < 6)
+                {
+                    return BadRequest(new { message = "Password must be at least 6 characters." });
+                }
+
+                if (serviceRadiusKm.HasValue && (serviceRadiusKm.Value < 1 || serviceRadiusKm.Value > 100))
+                {
+                    return BadRequest(new { message = "Service radius must be between 1 and 100 km." });
+                }
+
+                // Service (doodh / kachra / akhbar) sign-up par tay hoti hai, profile se badal nahi sakti
+                var provider = db.ServiceProviders.Where(sp => sp.UserId == id).FirstOrDefault();
+
+                if (serviceId.HasValue && provider != null && serviceId.Value != provider.ServiceId)
                 {
                     return BadRequest(new { message = "The service of a provider can not be changed." });
                 }
-            }
 
-            // ---- 2. Update User table ----
-            await _userRepo.UpdateUser(id, userName.Trim(), userEmail, userPassword, gender, contactNo);
+                // ---- 2. User table ----
+                user.UserName = userName.Trim();
+                user.UserEmail = userEmail ?? user.UserEmail;
+                user.UserPassword = userPassword ?? user.UserPassword;
+                user.Gender = gender ?? user.Gender;
+                user.ContactNo = contactNo ?? user.ContactNo;
 
-            // ---- 3. Update Address (the map location). Anything not sent keeps its old value. ----
-            if (addressRepo != null && (latitude.HasValue || longitude.HasValue
-                || !string.IsNullOrWhiteSpace(area) || !string.IsNullOrWhiteSpace(addressLine) || !string.IsNullOrWhiteSpace(city)))
-            {
-                dynamic? old = (await addressRepo.GetByUserId(id)).FirstOrDefault();
-                decimal lat = latitude ?? (old != null ? (decimal)old.Latitude : 33.65411671m);
-                decimal lng = longitude ?? (old != null ? (decimal)old.Longitude : 73.08904356m);
-                string? oldCountry = old != null ? (string?)old.Country : null;
-                string? oldProvince = old != null ? (string?)old.Province : null;
-                string? oldCity = old != null ? (string?)old.City : null;
-                string? oldArea = old != null ? (string?)old.Area : null;
-                string? oldLine = old != null ? (string?)old.AddressLine : null;
+                // ---- 3. Address (map location). Jo nahi bheja wo purani value se ----
+                bool addressSent = latitude.HasValue || longitude.HasValue
+                    || !string.IsNullOrWhiteSpace(area) || !string.IsNullOrWhiteSpace(addressLine) || !string.IsNullOrWhiteSpace(city);
 
-                await addressRepo.UpsertUserAddress(
-                    id,
-                    lat,
-                    lng,
-                    country ?? oldCountry ?? "Pakistan",
-                    province ?? oldProvince ?? "Punjab",
-                    city ?? oldCity ?? "Islamabad",
-                    area ?? oldArea ?? "Islamabad",
-                    "Home",
-                    addressLine ?? oldLine ?? area
-                );
-            }
-
-            // ---- 4. Update ServiceProvider. Only the sent value changes; the other one is kept. ----
-            if (providerRepo != null && (serviceId.HasValue || serviceRadiusKm.HasValue))
-            {
-                dynamic? provider = await providerRepo.GetByUserId(id);
-                if (provider != null)
+                if (addressSent)
                 {
-                    int radius = serviceRadiusKm ?? (int)provider.ServiceRadiusKm;
-                    int sId = (int)provider.ServiceId;          // never changes
-                    await providerRepo.Update(id, radius, sId);
+                    var old = Helpers.LatestAddress(db, id);
+
+                    decimal lat = latitude ?? (old != null ? old.Latitude : 33.65411671m);
+                    decimal lng = longitude ?? (old != null ? old.Longitude : 73.08904356m);
+
+                    string? newCountry = country ?? old?.Country ?? "Pakistan";
+                    string? newProvince = province ?? old?.Province ?? "Punjab";
+                    string? newCity = city ?? old?.City ?? "Islamabad";
+                    string? newArea = area ?? old?.Area ?? "Islamabad";
+                    string? newLine = addressLine ?? old?.AddressLine ?? area;
+
+                    if (old != null)
+                    {
+                        old.Latitude = lat;
+                        old.Longitude = lng;
+                        old.Country = newCountry;
+                        old.Province = newProvince;
+                        old.City = newCity;
+                        old.Area = newArea;
+                        old.LocationType = "Home";
+                        old.AddressLine = newLine;
+                    }
+                    else
+                    {
+                        db.Addresses.Add(new AddressEntity
+                        {
+                            UserId = id,
+                            Latitude = lat,
+                            Longitude = lng,
+                            Country = newCountry,
+                            Province = newProvince,
+                            City = newCity,
+                            Area = newArea,
+                            LocationType = "Home",
+                            AddressLine = newLine
+                        });
+                    }
                 }
+
+                // ---- 4. ServiceProvider: sirf radius badal sakta hai ----
+                if (provider != null && serviceRadiusKm.HasValue)
+                {
+                    provider.ServiceRadiusKm = serviceRadiusKm.Value;
+                }
+
+                db.SaveChanges();
+
+                var latest = Helpers.LatestAddress(db, id);
+
+                return Ok(new
+                {
+                    message = "Profile updated successfully!",
+                    user = ToJson(user),
+                    address = latest == null ? null : new
+                    {
+                        AddressId = latest.AddressId,
+                        UserId = latest.UserId,
+                        Latitude = latest.Latitude,
+                        Longitude = latest.Longitude,
+                        Country = latest.Country,
+                        Province = latest.Province,
+                        City = latest.City,
+                        Area = latest.Area,
+                        LocationType = latest.LocationType,
+                        AddressLine = latest.AddressLine,
+                        CreatedAt = latest.CreatedAt
+                    }
+                });
             }
-
-            var updatedUser = await _userRepo.GetUserById(id);
-            var updatedAddresses = addressRepo != null ? await addressRepo.GetByUserId(id) : null;
-
-            return Ok(new
+            catch (Exception ex)
             {
-                message = "Profile updated successfully!",
-                user = updatedUser,
-                address = updatedAddresses != null ? ((IEnumerable<dynamic>)updatedAddresses).FirstOrDefault() : null
-            });
+                return StatusCode(500, ex.Message);
+            }
         }
 
+        // DELETE /user/1
         [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id)
+        public IActionResult Delete(int id)
         {
-            var rows = await _userRepo.DeleteUser(id);
-            if (rows == 0)
+            try
             {
-                return NotFound(new { message = $"User with ID {id} not found" });
+                var user = db.Users
+                    .Where(u => u.UserId == id)
+                    .FirstOrDefault();
+
+                if (user == null)
+                {
+                    return NotFound(new { message = $"User with ID {id} not found" });
+                }
+
+                db.Users.Remove(user);
+                db.SaveChanges();
+
+                return Ok(new { message = "User deleted successfully" });
             }
-            return Ok(new { message = "User deleted successfully" });
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Updates the resident proximity alert radius.
-        // 🔗 ROUTE: PUT /api/user/{id}/radius?meters=200
-        // 📥 INPUTS: id, meters.
-        // 💾 SAVES: Updates alert_radius_meters in User table.
-        // 📤 RETURNS: Success message and new radius.
-        // ========================================================================
+        // PUT /user/1/radius?meters=200   -> resident ko kitni door se alert aaye
         [HttpPut("{id}/radius")]
-        public async Task<IActionResult> UpdateRadius(int id, int meters)
+        public IActionResult UpdateRadius(int id, int meters)
         {
-            await _userRepo.UpdateAlertRadius(id, meters);
-            return Ok(new { message = "Alert radius updated successfully", radiusMeters = meters });
+            try
+            {
+                var user = db.Users
+                    .Where(u => u.UserId == id)
+                    .FirstOrDefault();
+
+                if (user != null)
+                {
+                    user.AlertRadiusMeters = meters;
+                    db.SaveChanges();
+                }
+
+                return Ok(new { message = "Alert radius updated successfully", radiusMeters = meters });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // Frontend ko wohi naam (user_id, user_name ...) chahiye jo pehle database se aate the.
+        // Password kabhi nahi bheja jata.
+        private static object ToJson(UserEntity u)
+        {
+            return new
+            {
+                user_id = u.UserId,
+                user_name = u.UserName,
+                user_email = u.UserEmail,
+                gender = u.Gender,
+                contact_no = u.ContactNo,
+                role = u.Role,
+                alert_radius_meters = u.AlertRadiusMeters,
+                created_at = u.CreatedAt
+            };
         }
     }
 }
+

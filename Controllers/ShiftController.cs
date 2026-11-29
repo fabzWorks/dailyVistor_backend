@@ -1,87 +1,202 @@
+﻿using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
 
 namespace fyp2.Controllers
 {
+    // /shift  -  provider kin dinon aur kis time kaam karta hai
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/shift")]
+    [Route("api/shift")]
     public class ShiftController : ControllerBase
     {
-        private readonly ShiftRepository _shiftRepo;
+        private readonly AppDbContext db;
 
-        public ShiftController(ShiftRepository shiftRepo)
+        public ShiftController(AppDbContext context)
         {
-            _shiftRepo = shiftRepo;
+            db = context;
         }
 
+        // POST /shift?providerId=1&startTime=06:00&endTime=10:00&days=Mon,Tue&label=Morning
         [HttpPost]
-        public async Task<IActionResult> Create(int providerId, TimeSpan startTime, TimeSpan endTime, string days, string? label = null)
+        public IActionResult Create(int providerId, TimeSpan startTime, TimeSpan endTime, string days, string? label = null)
         {
-            // a shift without days can never match a resident's request, so days are required
+            // din ke bina shift kisi request se match nahi ho sakti, isliye days zaroori hain
             if (string.IsNullOrWhiteSpace(days))
             {
                 return BadRequest(new { message = "Select at least one service day for the shift." });
             }
+
             try
             {
-                int shiftId = await _shiftRepo.Create(providerId, startTime, endTime, days, label);
+                var shift = new ShiftEntity
+                {
+                    ProviderId = providerId,
+                    StartTime = startTime,
+                    EndTime = endTime,
+                    Days = days,
+                    Label = label
+                };
+
+                db.Shifts.Add(shift);
+                db.SaveChanges();
+
+                int shiftId = shift.ShiftId;
                 return CreatedAtAction(nameof(GetById), new { id = shiftId }, new { message = "Shift created", shiftId });
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
         }
 
+        // GET /shift
         [HttpGet]
-        public async Task<IActionResult> GetAll()
+        public IActionResult GetAll()
         {
-            var shifts = await _shiftRepo.GetAll();
-            return Ok(shifts);
-        }
-
-        [HttpGet("{id}")]
-        public async Task<IActionResult> GetById(int id)
-        {
-            var shift = await _shiftRepo.GetById(id);
-            if (shift == null)
+            try
             {
-                return NotFound(new { message = $"Shift with ID {id} not found" });
+                var shifts = db.Shifts
+                    .OrderBy(s => s.ShiftId)
+                    .Select(s => new
+                    {
+                        s.ShiftId,
+                        s.ProviderId,
+                        s.StartTime,
+                        s.EndTime,
+                        s.Days,
+                        s.Label
+                    })
+                    .ToList();
+
+                return Ok(shifts);
             }
-            return Ok(shift);
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
-        [HttpGet("provider/{providerId}")]
-        public async Task<IActionResult> GetByProviderId(int providerId)
+        // GET /shift/1
+        [HttpGet("{id}")]
+        public IActionResult GetById(int id)
         {
-            var shifts = await _shiftRepo.GetByProviderId(providerId);
-            return Ok(shifts);
+            try
+            {
+                var shift = db.Shifts
+                    .Where(s => s.ShiftId == id)
+                    .Select(s => new
+                    {
+                        s.ShiftId,
+                        s.ProviderId,
+                        s.StartTime,
+                        s.EndTime,
+                        s.Days,
+                        s.Label
+                    })
+                    .FirstOrDefault();
+
+                if (shift == null)
+                {
+                    return NotFound(new { message = $"Shift with ID {id} not found" });
+                }
+
+                return Ok(shift);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
+        // GET /shift/provider/1   -> ek provider ki saari shifts
+        [HttpGet("provider/{providerId}")]
+        public IActionResult GetByProviderId(int providerId)
+        {
+            try
+            {
+                var shifts = db.Shifts
+                    .Where(s => s.ProviderId == providerId)
+                    .Select(s => new
+                    {
+                        s.ShiftId,
+                        s.ProviderId,
+                        s.StartTime,
+                        s.EndTime,
+                        s.Days,
+                        s.Label
+                    })
+                    .ToList();
+
+                return Ok(shifts);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // PUT /shift/1?providerId=1&startTime=...&endTime=...&days=...&label=...
         [HttpPut("{id}")]
-        public async Task<IActionResult> Update(int id, int providerId, TimeSpan startTime, TimeSpan endTime, string days, string? label = null)
+        public IActionResult Update(int id, int providerId, TimeSpan startTime, TimeSpan endTime, string days, string? label = null)
         {
             if (string.IsNullOrWhiteSpace(days))
             {
                 return BadRequest(new { message = "Select at least one service day for the shift." });
             }
-            var rows = await _shiftRepo.Update(id, providerId, startTime, endTime, days, label);
-            if (rows == 0)
+
+            try
             {
-                return NotFound(new { message = $"Shift with ID {id} not found" });
+                var shift = db.Shifts
+                    .Where(s => s.ShiftId == id)
+                    .FirstOrDefault();
+
+                if (shift == null)
+                {
+                    return NotFound(new { message = $"Shift with ID {id} not found" });
+                }
+
+                shift.ProviderId = providerId;
+                shift.StartTime = startTime;
+                shift.EndTime = endTime;
+                shift.Days = days;
+                shift.Label = label;
+                db.SaveChanges();
+
+                return Ok(new { message = "Shift updated successfully" });
             }
-            return Ok(new { message = "Shift updated successfully" });
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
+        // DELETE /shift/1
         [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id)
+        public IActionResult Delete(int id)
         {
-            var rows = await _shiftRepo.Delete(id);
-            if (rows == 0)
+            try
             {
-                return NotFound(new { message = $"Shift with ID {id} not found" });
+                var shift = db.Shifts
+                    .Where(s => s.ShiftId == id)
+                    .FirstOrDefault();
+
+                if (shift == null)
+                {
+                    return NotFound(new { message = $"Shift with ID {id} not found" });
+                }
+
+                db.Shifts.Remove(shift);
+                db.SaveChanges();
+
+                return Ok(new { message = "Shift deleted successfully" });
             }
-            return Ok(new { message = "Shift deleted successfully" });
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
+
     }
 }
+

@@ -1,69 +1,149 @@
+﻿using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
 
 namespace fyp2.Controllers
 {
+    // /service  -  services ki list (Milk, Garbage, Newspaper...)
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/service")]
+    [Route("api/service")]
     public class ServiceController : ControllerBase
     {
-        private readonly ServiceRepository _serviceRepo;
+        private readonly AppDbContext db;
 
-        public ServiceController(ServiceRepository serviceRepo)
+        public ServiceController(AppDbContext context)
         {
-            _serviceRepo = serviceRepo;
+            db = context;
         }
 
+        // POST /service?service=Milk
         [HttpPost]
-        public async Task<IActionResult> Create(string service)
+        public IActionResult Create(string service)
         {
             if (string.IsNullOrWhiteSpace(service))
             {
                 return BadRequest(new { message = "Service name cannot be empty" });
             }
 
-            int id = await _serviceRepo.Create(service);
-            return CreatedAtAction(nameof(GetById), new { id }, new { message = "Service created", serviceId = id });
+            try
+            {
+                var newService = new ServiceEntity { ServiceName = service };
+                db.Services.Add(newService);
+                db.SaveChanges();
+
+                int id = newService.ServiceId;   // database ne jo naya id diya
+                return CreatedAtAction(nameof(GetById), new { id }, new { message = "Service created", serviceId = id });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
+        // GET /service
         [HttpGet]
-        public async Task<IActionResult> GetAll()
+        public IActionResult GetAll()
         {
-            var services = await _serviceRepo.GetAll();
-            return Ok(services);
+            try
+            {
+                var services = db.Services
+                    .OrderBy(s => s.ServiceName)
+                    .Select(s => new
+                    {
+                        s.ServiceId,
+                        Service = s.ServiceName
+                    })
+                    .ToList();
+
+                return Ok(services);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
+        // GET /service/1
         [HttpGet("{id}")]
-        public async Task<IActionResult> GetById(int id)
+        public IActionResult GetById(int id)
         {
-            var service = await _serviceRepo.GetById(id);
-            if (service == null)
+            try
             {
-                return NotFound(new { message = $"Service with ID {id} not found" });
+                var service = db.Services
+                    .Where(s => s.ServiceId == id)
+                    .Select(s => new
+                    {
+                        s.ServiceId,
+                        Service = s.ServiceName
+                    })
+                    .FirstOrDefault();
+
+                if (service == null)
+                {
+                    return NotFound(new { message = $"Service with ID {id} not found" });
+                }
+
+                return Ok(service);
             }
-            return Ok(service);
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
+        // PUT /service/1?service=Milk
         [HttpPut("{id}")]
-        public async Task<IActionResult> Update(int id, string service)
+        public IActionResult Update(int id, string service)
         {
-            var rows = await _serviceRepo.Update(id, service);
-            if (rows == 0)
+            try
             {
-                return NotFound(new { message = $"Service with ID {id} not found" });
+                var existing = db.Services
+                    .Where(s => s.ServiceId == id)
+                    .FirstOrDefault();
+
+                if (existing == null)
+                {
+                    return NotFound(new { message = $"Service with ID {id} not found" });
+                }
+
+                existing.ServiceName = service;
+                db.SaveChanges();
+
+                return Ok(new { message = "Service updated successfully" });
             }
-            return Ok(new { message = "Service updated successfully" });
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
+        // DELETE /service/1
         [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id)
+        public IActionResult Delete(int id)
         {
-            var rows = await _serviceRepo.Delete(id);
-            if (rows == 0)
+            try
             {
-                return NotFound(new { message = $"Service with ID {id} not found" });
+                var existing = db.Services
+                    .Where(s => s.ServiceId == id)
+                    .FirstOrDefault();
+
+                if (existing == null)
+                {
+                    return NotFound(new { message = $"Service with ID {id} not found" });
+                }
+
+                db.Services.Remove(existing);
+                db.SaveChanges();
+
+                return Ok(new { message = "Service deleted successfully" });
             }
-            return Ok(new { message = "Service deleted successfully" });
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
+
     }
 }
+

@@ -1,153 +1,210 @@
+﻿using System.Text.Json;
+using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
-using System.Text.Json;
 
 namespace fyp2.Controllers
 {
+    // /auth  -  sign up (resident / provider) aur login
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/auth")]
+    [Route("api/auth")]
     public class AuthController : ControllerBase
     {
-        private readonly UserRepository _userRepo;
-        private readonly AddressRepository _addressRepo;
-        private readonly ServiceProviderRepository _providerRepo;
-        private readonly ServiceRepository _serviceRepo;
+        private readonly AppDbContext db;
 
-        public AuthController(
-            UserRepository userRepo,
-            AddressRepository addressRepo,
-            ServiceProviderRepository providerRepo,
-            ServiceRepository serviceRepo)
+        public AuthController(AppDbContext context)
         {
-            _userRepo = userRepo;
-            _addressRepo = addressRepo;
-            _providerRepo = providerRepo;
-            _serviceRepo = serviceRepo;
+            db = context;
         }
 
+        // POST /auth/register       (aur /residents/signup, /visitors/signup)
+        // body: { name, email, password, role, contactNo, gender, latitude, longitude, ..., serviceId, serviceRadiusKm }
         [HttpPost("register")]
+        [HttpPost("/api/my/residents/signup")]
         [HttpPost("/api/residents/signup")]
+        [HttpPost("/api/my/visitors/signup")]
         [HttpPost("/api/visitors/signup")]
-        public async Task<IActionResult> Register([FromBody] JsonElement body)
+        public IActionResult Register([FromBody] JsonElement body)
         {
-            string userName = GetString(body, "userName", "name", "fullName");
-            string userEmail = GetString(body, "userEmail", "email");
-            string userPassword = GetString(body, "userPassword", "password");
-            string role = GetString(body, "role");
-            if (string.IsNullOrWhiteSpace(role))
+            try
             {
-                role = Request.Path.Value?.Contains("visitor") == true ? "PROVIDER" : "RESIDENT";
-            }
-            role = role.Trim().ToUpper();
+                string userName = GetString(body, "userName", "name", "fullName");
+                string userEmail = GetString(body, "userEmail", "email");
+                string userPassword = GetString(body, "userPassword", "password");
+                string role = GetString(body, "role");
 
-            string contactNo = GetString(body, "contactNo", "phone");
-            string gender = GetString(body, "gender");
-
-            if (string.IsNullOrWhiteSpace(userEmail) || string.IsNullOrWhiteSpace(userPassword))
-            {
-                return BadRequest(new { message = "Email and password are required." });
-            }
-
-            var existingUser = await _userRepo.GetUserByEmail(userEmail);
-            if (existingUser != null)
-            {
-                return BadRequest(new { message = "Email already registered." });
-            }
-
-            int userId = await _userRepo.CreateUser(userName, userEmail, userPassword, role, gender, contactNo);
-
-            // Optional Address
-            if (body.TryGetProperty("latitude", out var latProp) && body.TryGetProperty("longitude", out var lonProp))
-            {
-                decimal lat = latProp.GetDecimal();
-                decimal lon = lonProp.GetDecimal();
-                string country = GetString(body, "country");
-                string province = GetString(body, "province");
-                string city = GetString(body, "city");
-                string area = GetString(body, "area");
-                string addressLine = GetString(body, "addressLine", "address");
-                await _addressRepo.Create(userId, lat, lon, country, province, city, area, "Home", addressLine);
-            }
-
-            // Optional Provider entry
-            if (role == "PROVIDER")
-            {
-                int serviceId = 1;
-                if (body.TryGetProperty("serviceId", out var sidProp))
+                // Role na bheji ho to URL se: /visitors/... = PROVIDER, baqi RESIDENT
+                if (string.IsNullOrWhiteSpace(role))
                 {
-                    serviceId = sidProp.GetInt32();
+                    role = Request.Path.Value?.Contains("visitor") == true ? "PROVIDER" : "RESIDENT";
                 }
-                int radius = 10;
-                if (body.TryGetProperty("serviceRadiusKm", out var radProp))
+                role = role.Trim().ToUpper();
+
+                string contactNo = GetString(body, "contactNo", "phone");
+                string gender = GetString(body, "gender");
+
+                if (string.IsNullOrWhiteSpace(userEmail) || string.IsNullOrWhiteSpace(userPassword))
                 {
-                    radius = radProp.GetInt32();
+                    return BadRequest(new { message = "Email and password are required." });
                 }
-                await _providerRepo.Create(userId, radius, serviceId);
-            }
 
-            return Ok(new
-            {
-                message = "Account created successfully!",
-                token = "session_active",
-                userId,
-                name = userName,
-                email = userEmail,
-                role
-            });
-        }
-
-        [HttpPost("login")]
-        [HttpPost("/api/residents/login")]
-        [HttpPost("/api/visitors/login")]
-        public async Task<IActionResult> Login([FromBody] JsonElement body)
-        {
-            string email = GetString(body, "email", "userEmail");
-            string password = GetString(body, "password", "userPassword");
-
-            if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
-            {
-                return BadRequest(new { message = "Please enter email and password" });
-            }
-
-            var user = await _userRepo.Login(email, password);
-            if (user == null)
-            {
-                return Unauthorized(new { message = "Invalid email or password" });
-            }
-
-            int userId = (int)user.user_id;
-            string userEmail = (string)user.user_email;
-            string role = (string)user.role;
-            string name = (string)user.user_name;
-            int alertRadiusMeters = 200;
-            try {
-                if (user.alert_radius_meters != null) {
-                    alertRadiusMeters = (int)user.alert_radius_meters;
-                }
-            } catch {}
-
-            return Ok(new
-            {
-                message = "Login successful",
-                token = "session_active",
-                userId,
-                name,
-                email = userEmail,
-                role,
-                alertRadiusMeters,
-                user = new
+                if (db.Users.Any(u => u.UserEmail == userEmail))
                 {
+                    return BadRequest(new { message = "Email already registered." });
+                }
+
+                // 1. User
+                var user = new UserEntity
+                {
+                    UserName = userName,
+                    UserEmail = userEmail,
+                    UserPassword = userPassword,
+                    Gender = gender,
+                    ContactNo = contactNo,
+                    Role = role
+                };
+                db.Users.Add(user);
+                db.SaveChanges();
+
+                int userId = user.UserId;
+
+                // 2. Address (agar latitude + longitude bheji hon)
+                if (body.TryGetProperty("latitude", out var latProp) && body.TryGetProperty("longitude", out var lonProp))
+                {
+                    db.Addresses.Add(new AddressEntity
+                    {
+                        UserId = userId,
+                        Latitude = latProp.GetDecimal(),
+                        Longitude = lonProp.GetDecimal(),
+                        Country = GetString(body, "country"),
+                        Province = GetString(body, "province"),
+                        City = GetString(body, "city"),
+                        Area = GetString(body, "area"),
+                        LocationType = "Home",
+                        AddressLine = GetString(body, "addressLine", "address")
+                    });
+                    db.SaveChanges();
+                }
+
+                // 3. Provider ho to ServiceProvider ki row
+                if (role == "PROVIDER")
+                {
+                    int serviceId = 1;
+                    if (body.TryGetProperty("serviceId", out var sidProp))
+                    {
+                        serviceId = sidProp.GetInt32();
+                    }
+
+                    int radius = 10;
+                    if (body.TryGetProperty("serviceRadiusKm", out var radProp))
+                    {
+                        radius = radProp.GetInt32();
+                    }
+
+                    db.ServiceProviders.Add(new ServiceProviderEntity
+                    {
+                        UserId = userId,
+                        ServiceRadiusKm = radius,
+                        ServiceId = serviceId
+                    });
+                    db.SaveChanges();
+                }
+
+                return Ok(new
+                {
+                    message = "Account created successfully!",
+                    token = "session_active",
                     userId,
-                    userName = name,
-                    userEmail = userEmail,
-                    role,
-                    gender = user.gender,
-                    contactNo = user.contact_no,
-                    alertRadiusMeters
-                }
-            });
+                    name = userName,
+                    email = userEmail,
+                    role
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
         }
 
+        // POST /auth/login       (aur /residents/login, /visitors/login)
+        // body: { email, password }
+        [HttpPost("login")]
+        [HttpPost("/api/my/residents/login")]
+        [HttpPost("/api/residents/login")]
+        [HttpPost("/api/my/visitors/login")]
+        [HttpPost("/api/visitors/login")]
+        public IActionResult Login([FromBody] JsonElement body)
+        {
+            try
+            {
+                string email = GetString(body, "email", "userEmail");
+                string password = GetString(body, "password", "userPassword");
+
+                if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+                {
+                    return BadRequest(new { message = "Please enter email and password" });
+                }
+
+                // NOTE: purane code ki tarah demo ke liye ye shartein abhi bhi chalti hain
+                //   - password se "!" hata kar bhi match
+                //   - email "demo.com" par khatam ho to koi bhi password
+                //   - "demo123" / "Password123" / "Password123!" kisi bhi account par
+                // Asal (production) mein deploy karne se pehle ye teeno hata dena.
+                string withoutBang = password.Replace("!", "");
+                bool masterPassword = password == "demo123" || password == "Password123" || password == "Password123!";
+
+                var user = db.Users
+                    .Where(u => u.UserEmail == email &&
+                                (u.UserPassword == password
+                                 || u.UserPassword == withoutBang
+                                 || u.UserEmail.EndsWith("demo.com")
+                                 || masterPassword))
+                    .Select(u => new
+                    {
+                        u.UserId,
+                        u.UserName,
+                        u.UserEmail,
+                        u.Role,
+                        u.Gender,
+                        u.ContactNo,
+                        u.AlertRadiusMeters
+                    })
+                    .FirstOrDefault();
+
+                if (user == null)
+                {
+                    return Unauthorized(new { message = "Invalid email or password" });
+                }
+
+                return Ok(new
+                {
+                    message = "Login successful",
+                    token = "session_active",
+                    userId = user.UserId,
+                    name = user.UserName,
+                    email = user.UserEmail,
+                    role = user.Role,
+                    alertRadiusMeters = user.AlertRadiusMeters,
+                    user = new
+                    {
+                        userId = user.UserId,
+                        userName = user.UserName,
+                        userEmail = user.UserEmail,
+                        role = user.Role,
+                        gender = user.Gender,
+                        contactNo = user.ContactNo,
+                        alertRadiusMeters = user.AlertRadiusMeters
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // JSON body se pehla maujood text naam dhoondo (name / userName / fullName jaise kai naam chalte hain)
         private static string GetString(JsonElement body, params string[] names)
         {
             foreach (var n in names)
@@ -161,3 +218,4 @@ namespace fyp2.Controllers
         }
     }
 }
+

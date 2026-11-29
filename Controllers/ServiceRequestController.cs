@@ -1,36 +1,37 @@
-using Microsoft.AspNetCore.Mvc;
-using Dapper;
-using fyp2.Data;
-using System.Data;
+﻿using System.Globalization;
 using System.Text.Json;
-using fyp2.Repositories;
+using fyp2.Data;
+using fyp2.Models;
+using Microsoft.AspNetCore.Mvc;
 
 namespace fyp2.Controllers
 {
+    // /servicerequest  -  resident provider ko request bhejta hai, provider accept / reject karta hai
     [ApiController]
-    [Route("api/[controller]")]
+    [Route("api/my/servicerequest")]
+    [Route("api/servicerequest")]
     public class ServiceRequestController : ControllerBase
     {
-        private readonly SqlConnectionFactory _db;
-        private readonly ServiceProviderRepository _providers;
+        private readonly AppDbContext db;
 
-        public ServiceRequestController(SqlConnectionFactory db, ServiceProviderRepository providers)
+        public ServiceRequestController(AppDbContext context)
         {
-            _db = db;
-            _providers = providers;
+            db = context;
         }
 
-        // ========================================================================
-        // 📌 Resident sends a request to ONE provider.
-        //    Body: { residentId, providerId, serviceType, startDate, notes,
-        //            groups: [ { days:["Mon","Wed"], from:"06:00", to:"07:00",
-        //                        items:[ { productName:"Cow Milk", quantity:1 } ] } ] }
-        //    The request is checked again here (days, time, products, capacity) so that a provider
-        //    can never receive a request he can not serve.
-        // ========================================================================
+        // ------------------------------------------------------------------------------------
+        // POST /servicerequest       (aur /residents/service-request)
+        // Resident EK provider ko request bhejta hai.
+        // body: { residentId, providerId, startDate, notes,
+        //         groups: [ { days:["Mon","Wed"], from:"06:00", to:"07:00",
+        //                     items:[ { productName:"Cow Milk", quantity:1 } ] } ] }
+        // Yahan dobara check hota hai (din, time, products, capacity) taake provider ke paas
+        // aisi request kabhi na pahunche jo wo poori nahi kar sakta.
+        // ------------------------------------------------------------------------------------
         [HttpPost]
+        [HttpPost("/api/my/residents/service-request")]
         [HttpPost("/api/residents/service-request")]
-        public async Task<IActionResult> CreateServiceRequest([FromBody] JsonElement body)
+        public IActionResult CreateServiceRequest([FromBody] JsonElement body)
         {
             int residentId = ReadInt(body, "residentId");
             int providerId = ReadInt(body, "providerId");
@@ -43,106 +44,141 @@ namespace fyp2.Controllers
 
             try
             {
-                using IDbConnection conn = _db.CreateConnection();
+                // 1. Service provider tay karta hai (app ka bheja hua text nahi)
+                var provider = (from sp in db.ServiceProviders
+                                join s in db.Services on sp.ServiceId equals s.ServiceId
+                                join u in db.Users on sp.UserId equals u.UserId
+                                where sp.ProviderId == providerId
+                                select new
+                                {
+                                    ProviderUserId = sp.UserId,
+                                    ServiceId = sp.ServiceId,
+                                    ServiceName = s.ServiceName
+                                }).FirstOrDefault();
 
-                // 1. The provider decides the service (not the text sent by the app)
-                var provider = await conn.QueryFirstOrDefaultAsync(@"
-                    SELECT sp.provider_id, sp.user_id, sp.service_id, s.service AS service_name, u.user_name
-                    FROM ServiceProvider sp
-                    JOIN Service s ON s.service_id = sp.service_id
-                    JOIN `User` u ON u.user_id = sp.user_id
-                    WHERE sp.provider_id = @providerId;", new { providerId });
-                if (provider == null) return NotFound(new { message = "Service provider not found." });
+                if (provider == null)
+                {
+                    return NotFound(new { message = "Service provider not found." });
+                }
 
-                int serviceId = (int)provider.service_id;
-                string serviceName = (string)provider.service_name;
+                int serviceId = provider.ServiceId;
+                string serviceName = provider.ServiceName;
 
-                // 2. The groups (days + time + products)
+                // 2. Groups (din + time + products)
                 List<RequestGroup> groups = new();
                 foreach (var p in body.EnumerateObject())
+                {
                     if (string.Equals(p.Name, "groups", StringComparison.OrdinalIgnoreCase))
+                    {
                         groups = ScheduleLogic.GroupsFromElement(p.Value);
+                    }
+                }
 
                 if (groups.Count == 0)
                 {
-                    // old style request (selectedDays + fromTime + toTime)
+                    // purane andaaz ki request (selectedDays + fromTime + toTime)
                     var days = new List<string>();
                     foreach (var p in body.EnumerateObject())
                     {
-                        if (!string.Equals(p.Name, "selectedDays", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (p.Value.ValueKind == JsonValueKind.Array) foreach (var d in p.Value.EnumerateArray()) days.Add(d.GetString() ?? "");
-                        else days.AddRange(ScheduleLogic.ExpandDays(p.Value.GetString()));
+                        if (!string.Equals(p.Name, "selectedDays", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        if (p.Value.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var d in p.Value.EnumerateArray())
+                            {
+                                days.Add(d.GetString() ?? "");
+                            }
+                        }
+                        else
+                        {
+                            days.AddRange(ScheduleLogic.ExpandDays(p.Value.GetString()));
+                        }
                     }
+
                     groups.Add(new RequestGroup
                     {
                         Days = days.Count > 0 ? days : ScheduleLogic.Week.ToList(),
                         From = ReadString(body, "fromTime", "06:00:00"),
-                        To = ReadString(body, "toTime", "07:00:00"),
+                        To = ReadString(body, "toTime", "07:00:00")
                     });
                     groups = ScheduleLogic.NormalizeGroups(groups);
                 }
-                if (groups.Count == 0) return BadRequest(new { message = "Select at least one day." });
 
-                // 3. Can THIS provider really serve it?
-                string? problem = await ValidateAgainstProvider(conn, providerId, serviceName, groups);
-                if (problem != null) return BadRequest(new { message = problem });
+                if (groups.Count == 0)
+                {
+                    return BadRequest(new { message = "Select at least one day." });
+                }
 
-                // 4. Do not create the same pending request twice (double tap on "Confirm")
-                int duplicate = await conn.ExecuteScalarAsync<int>(
-                    "SELECT COUNT(*) FROM ServiceRequest WHERE resident_id=@residentId AND provider_id=@providerId AND status='PENDING';",
-                    new { residentId, providerId });
-                if (duplicate > 0)
+                // 3. Kya ye provider sach mein ye request poori kar sakta hai?
+                string? problem = ValidateAgainstProvider(db, providerId, serviceName, groups);
+                if (problem != null)
+                {
+                    return BadRequest(new { message = problem });
+                }
+
+                // 4. Wohi pending request do baar na bane ("Confirm" par double tap)
+                bool duplicate = db.ServiceRequests.Any(r => r.ResidentId == residentId && r.ProviderId == providerId && r.Status == "PENDING");
+                if (duplicate)
                 {
                     return Conflict(new { message = "You already have a pending request with this provider. Wait for his answer." });
                 }
 
                 // 5. Start date
-                string formattedDate = DateTime.Today.ToString("yyyy-MM-dd");
-                string rawDate = ReadString(body, "startDate");
-                if (!string.IsNullOrWhiteSpace(rawDate))
-                {
-                    if (DateTime.TryParse(rawDate, out DateTime parsedDate)) formattedDate = parsedDate.ToString("yyyy-MM-dd");
-                    else if (rawDate.Length >= 10) formattedDate = rawDate.Substring(0, 10);
-                }
+                DateTime startDate = ReadStartDate(ReadString(body, "startDate"));
 
                 var allDays = ScheduleLogic.AllDays(groups);
                 string daysString = string.Join(",", allDays.Select(ScheduleLogic.FullDayName));
                 var (outerFrom, outerTo) = ScheduleLogic.OuterWindow(groups);
 
-                int requestId = await conn.ExecuteScalarAsync<int>(@"
-                    INSERT INTO ServiceRequest
-                    (resident_id, provider_id, service_id, start_date, selected_days, from_time, to_time, status, notes, groups_json)
-                    VALUES
-                    (@ResidentId, @ProviderId, @ServiceId, @StartDate, @SelectedDays, @FromTime, @ToTime, 'PENDING', @Notes, @GroupsJson);
-                    SELECT LAST_INSERT_ID();", new
+                var request = new ServiceRequestEntity
                 {
                     ResidentId = residentId,
                     ProviderId = providerId,
                     ServiceId = serviceId,
-                    StartDate = formattedDate,
+                    StartDate = startDate,
                     SelectedDays = daysString,
-                    FromTime = ScheduleLogic.ToHms(outerFrom),
-                    ToTime = ScheduleLogic.ToHms(outerTo),
+                    FromTime = TimeSpan.Parse(ScheduleLogic.ToHms(outerFrom)),
+                    ToTime = TimeSpan.Parse(ScheduleLogic.ToHms(outerTo)),
+                    Status = "PENDING",
                     Notes = string.IsNullOrWhiteSpace(notes) ? null : (notes.Length > 480 ? notes.Substring(0, 480) : notes),
                     GroupsJson = ScheduleLogic.GroupsToJson(groups)
-                });
+                };
 
-                // 6. Notify the provider
+                db.ServiceRequests.Add(request);
+                db.SaveChanges();
+
+                int requestId = request.RequestId;
+
+                // 6. Provider ko batao (fail ho to request phir bhi ban chuki hai)
                 try
                 {
-                    string resName = await conn.ExecuteScalarAsync<string>("SELECT user_name FROM `User` WHERE user_id = @residentId LIMIT 1;", new { residentId }) ?? "Resident";
+                    string resName = db.Users
+                        .Where(u => u.UserId == residentId)
+                        .Select(u => u.UserName)
+                        .FirstOrDefault() ?? "Resident";
+
                     string summary = string.Join(" | ", groups.Select(g =>
                         $"{string.Join(",", g.Days)} {g.From.Substring(0, 5)}-{g.To.Substring(0, 5)}" +
                         (g.Items.Count > 0 ? $" ({string.Join(", ", g.Items.Select(i => $"{i.ProductName} x{i.Quantity:0.##}"))})" : "")));
-                    if (summary.Length > 300) summary = summary.Substring(0, 297) + "...";
-                    await conn.ExecuteAsync(@"
-                        INSERT INTO Notification (user_id, title, message, type, is_read, created_at)
-                        VALUES (@UserId, 'New Service Request', @Message, 'REQUEST', 0, NOW());",
-                        new { UserId = (int)provider.user_id, Message = $"{resName} requested {serviceName}: {summary}" });
-                }
-                catch (Exception ex) { Console.WriteLine("[Notification] provider notification failed: " + ex.Message); }
 
-                var prices = await _providers.GetPriceMap(providerId);
+                    if (summary.Length > 300)
+                    {
+                        summary = summary.Substring(0, 297) + "...";
+                    }
+
+                    Helpers.AddNotification(db, provider.ProviderUserId, "New Service Request",
+                        $"{resName} requested {serviceName}: {summary}", "REQUEST");
+                    db.SaveChanges();
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("[Notification] provider notification failed: " + ex.Message);
+                }
+
+                var prices = Helpers.PriceMap(db, providerId);
                 var (monthly, _, _) = ScheduleLogic.Estimate(groups, prices);
 
                 return StatusCode(201, new
@@ -159,44 +195,374 @@ namespace fyp2.Controllers
             }
         }
 
-        /// <summary>null = the provider can serve this request; otherwise the reason (shown to the resident).</summary>
-        private async Task<string?> ValidateAgainstProvider(IDbConnection conn, int providerId, string serviceName, List<RequestGroup> groups)
+        // GET /servicerequest/provider/1   -> provider ke paas aayi saari requests
+        [HttpGet("provider/{providerId}")]
+        public IActionResult GetByProvider(int providerId)
         {
-            var shifts = await _providers.GetShiftWindows(providerId);
-            var prices = await _providers.GetPriceMap(providerId);
+            try
+            {
+                var rows = (from sr in db.ServiceRequests
+                            join u in db.Users on sr.ResidentId equals u.UserId
+                            join s in db.Services on sr.ServiceId equals s.ServiceId
+                            where sr.ProviderId == providerId
+                            orderby sr.RequestId descending
+                            select new
+                            {
+                                sr.RequestId,
+                                sr.ResidentId,
+                                ResidentName = u.UserName,
+                                ResidentContact = u.ContactNo,
+                                sr.ProviderId,
+                                sr.ServiceId,
+                                ServiceName = s.ServiceName,
+                                sr.StartDate,
+                                sr.SelectedDays,
+                                sr.FromTime,
+                                sr.ToTime,
+                                sr.Status,
+                                sr.Notes,
+                                sr.GroupsJson,
+                                sr.CreatedAt
+                            }).ToList();
+
+                var addresses = Helpers.LatestAddresses(db, rows.Select(r => r.ResidentId).Distinct().ToList());
+
+                return Ok(rows.Select(r =>
+                {
+                    addresses.TryGetValue(r.ResidentId, out var address);
+
+                    return new
+                    {
+                        r.RequestId,
+                        r.ResidentId,
+                        r.ResidentName,
+                        r.ResidentContact,
+                        ResidentAddress = Helpers.JoinAddress(address),
+                        r.ProviderId,
+                        r.ServiceId,
+                        r.ServiceName,
+                        r.StartDate,
+                        r.SelectedDays,
+                        r.FromTime,
+                        r.ToTime,
+                        r.Status,
+                        r.Notes,
+                        r.GroupsJson,
+                        r.CreatedAt
+                    };
+                }).ToList());
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // GET /servicerequest/resident/1   -> resident ki bheji hui saari requests
+        [HttpGet("resident/{residentId}")]
+        public IActionResult GetByResident(int residentId)
+        {
+            try
+            {
+                var rows = (from sr in db.ServiceRequests
+                            join sp in db.ServiceProviders on sr.ProviderId equals sp.ProviderId
+                            join up in db.Users on sp.UserId equals up.UserId
+                            join s in db.Services on sr.ServiceId equals s.ServiceId
+                            where sr.ResidentId == residentId
+                            orderby sr.RequestId descending
+                            select new
+                            {
+                                RequestId = sr.RequestId,
+                                ResidentId = sr.ResidentId,
+                                ProviderId = sr.ProviderId,
+                                ProviderName = up.UserName,
+                                ProviderContact = up.ContactNo,
+                                ServiceId = sr.ServiceId,
+                                ServiceName = s.ServiceName,
+                                StartDate = sr.StartDate,
+                                SelectedDays = sr.SelectedDays,
+                                FromTime = sr.FromTime,
+                                ToTime = sr.ToTime,
+                                Status = sr.Status,
+                                Notes = sr.Notes,
+                                GroupsJson = sr.GroupsJson,
+                                CreatedAt = sr.CreatedAt
+                            }).ToList();
+
+                return Ok(rows);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // POST /servicerequest/5/accept
+        // Request qubool: capacity check, price ka hisaab, Subscription ban jati hai, resident ko notification.
+        [HttpPost("{requestId}/accept")]
+        public IActionResult AcceptRequest(int requestId)
+        {
+            try
+            {
+                var req = db.ServiceRequests
+                    .Where(r => r.RequestId == requestId)
+                    .FirstOrDefault();
+
+                if (req == null)
+                {
+                    return NotFound(new { message = "Service request not found." });
+                }
+
+                var info = LoadInfo(db, req);
+                if (info == null)
+                {
+                    return NotFound(new { message = "Service request not found." });
+                }
+
+                // Jawab de di gayi request dobara qubool nahi ho sakti (dusri subscription ban jati)
+                if (!string.Equals(req.Status, "PENDING", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new { message = $"This request is already {req.Status.ToLowerInvariant()}." });
+                }
+
+                int providerId = req.ProviderId;
+                var groups = ScheduleLogic.GroupsOfSubscription(req.SelectedDays, req.FromTime.ToString(), req.ToTime.ToString(), req.GroupsJson);
+
+                // Capacity: ek ghante mein max 6 residents (provider ki dusri ACTIVE subscriptions ke saath)
+                var shifts = Helpers.ShiftWindows(db, providerId);
+                var existing = ExistingGroups(db, providerId);
+
+                var (hasRoom, _) = ScheduleLogic.CheckCapacity(groups, existing, shifts);
+                if (!hasRoom)
+                {
+                    return BadRequest(new
+                    {
+                        message = "Cannot accept request. You have reached the maximum capacity of 6 residents for this 1-hour time slot (10 mins per resident)."
+                    });
+                }
+
+                // Daily rate = provider ki apni price list x resident ne jo mangwaya
+                // (price na ho to rate 0 rehta hai, app "price not set" dikhati hai)
+                var prices = Helpers.PriceMap(db, providerId);
+                var (monthly, dailyRate, _) = ScheduleLogic.Estimate(groups, prices);
+
+                var allDays = ScheduleLogic.AllDays(groups);
+                var (outerFrom, outerTo) = ScheduleLogic.OuterWindow(groups);
+
+                req.Status = "ACCEPTED";
+
+                var subscription = new SubscriptionEntity
+                {
+                    RequestId = requestId,
+                    ResidentId = req.ResidentId,
+                    ProviderId = providerId,
+                    ServiceId = req.ServiceId,
+                    StartDate = req.StartDate.Date,
+                    ProductDetails = ScheduleLogic.Describe(groups),
+                    Schedule = string.Join(",", allDays.Select(ScheduleLogic.FullDayName)),
+                    VisitTime = ScheduleLogic.ToHms(outerFrom),
+                    VisitEndTime = ScheduleLogic.ToHms(outerTo),
+                    DailyRate = dailyRate,
+                    GroupsJson = ScheduleLogic.GroupsToJson(groups),
+                    Status = "ACTIVE"
+                };
+                db.Subscriptions.Add(subscription);
+
+                Helpers.AddNotification(db, req.ResidentId,
+                    "Service Request Accepted! ðŸŽ‰",
+                    $"{info.ProviderName} accepted your {info.ServiceName} request. Visit time: {ScheduleLogic.ToHms(outerFrom).Substring(0, 5)} - {ScheduleLogic.ToHms(outerTo).Substring(0, 5)}. Service is now active!",
+                    "REQUEST");
+
+                // Request ka status, subscription aur notification ek saath save hote hain
+                db.SaveChanges();
+
+                return Ok(new { message = "Request accepted and subscription activated!", subscriptionId = subscription.SubscriptionId, estimatedMonthly = monthly });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // POST /servicerequest/5/reject
+        [HttpPost("{requestId}/reject")]
+        public IActionResult RejectRequest(int requestId)
+        {
+            try
+            {
+                var req = db.ServiceRequests
+                    .Where(r => r.RequestId == requestId)
+                    .FirstOrDefault();
+
+                if (req == null)
+                {
+                    return NotFound(new { message = "Service request not found." });
+                }
+
+                var info = LoadInfo(db, req);
+                if (info == null)
+                {
+                    return NotFound(new { message = "Service request not found." });
+                }
+
+                if (!string.Equals(req.Status, "PENDING", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest(new { message = $"This request is already {req.Status.ToLowerInvariant()}." });
+                }
+
+                req.Status = "REJECTED";
+
+                // Resident ko batao
+                Helpers.AddNotification(db, req.ResidentId,
+                    "Service Request Rejected âŒ",
+                    $"{info.ProviderName} rejected your {info.ServiceName} request. You can search and send the request to another service provider.",
+                    "REQUEST");
+
+                db.SaveChanges();
+
+                return Ok(new { message = "Request rejected." });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, ex.Message);
+            }
+        }
+
+        // =====================================================================
+        // Chhote helper
+        // =====================================================================
+
+        private class RequestInfo
+        {
+            public string ServiceName { get; set; } = "";
+            public string ProviderName { get; set; } = "";
+        }
+
+        // Request ki service ka naam aur provider ka naam (nahi mile to null)
+        private static RequestInfo? LoadInfo(AppDbContext db, ServiceRequestEntity req)
+        {
+            int serviceId = req.ServiceId;
+            int providerId = req.ProviderId;
+
+            string? serviceName = db.Services
+                .Where(s => s.ServiceId == serviceId)
+                .Select(s => s.ServiceName)
+                .FirstOrDefault();
+
+            string? providerName = (from sp in db.ServiceProviders
+                                    join up in db.Users on sp.UserId equals up.UserId
+                                    where sp.ProviderId == providerId
+                                    select up.UserName).FirstOrDefault();
+
+            if (serviceName == null || providerName == null)
+            {
+                return null;
+            }
+
+            return new RequestInfo { ServiceName = serviceName, ProviderName = providerName };
+        }
+
+        // Provider ki ACTIVE subscriptions ke groups (capacity check ke liye)
+        private static List<List<RequestGroup>> ExistingGroups(AppDbContext db, int providerId)
+        {
+            return db.Subscriptions
+                .Where(s => s.ProviderId == providerId && s.Status == "ACTIVE")
+                .Select(s => new
+                {
+                    s.Schedule,
+                    s.VisitTime,
+                    s.VisitEndTime,
+                    s.GroupsJson
+                })
+                .ToList()
+                .Select(s => ScheduleLogic.GroupsOfSubscription(s.Schedule, s.VisitTime, s.VisitEndTime, s.GroupsJson))
+                .ToList();
+        }
+
+        // null = provider ye request pooori kar sakta hai; warna wajah (resident ko dikhai jati hai)
+        private static string? ValidateAgainstProvider(AppDbContext db, int providerId, string serviceName, List<RequestGroup> groups)
+        {
+            var shifts = Helpers.ShiftWindows(db, providerId);
+            var prices = Helpers.PriceMap(db, providerId);
             bool garbage = ScheduleLogic.IsGarbageService(serviceName);
 
             foreach (var g in groups)
             {
                 ScheduleLogic.TryParseTime(g.From, out var f);
                 ScheduleLogic.TryParseTime(g.To, out var t);
+
                 foreach (var day in g.Days)
+                {
                     if (!ScheduleLogic.ShiftsCover(shifts, day, f, t))
+                    {
                         return $"This provider does not work on {ScheduleLogic.FullDayName(day)} between {g.From.Substring(0, 5)} and {g.To.Substring(0, 5)}.";
+                    }
+                }
 
                 if (!garbage)
+                {
                     foreach (var item in g.Items)
+                    {
                         if (!prices.ContainsKey(ScheduleLogic.NormalizeProduct(item.ProductName)))
+                        {
                             return $"This provider does not sell {item.ProductName}.";
+                        }
+                    }
+                }
             }
 
-            var existing = (await conn.QueryAsync(@"
-                SELECT schedule, visit_time, visit_end_time, groups_json
-                FROM Subscription WHERE provider_id = @providerId AND status = 'ACTIVE';", new { providerId }))
-                .Select(r => (List<RequestGroup>)ScheduleLogic.GroupsOfSubscription((string?)r.schedule, (string?)(r.visit_time?.ToString()), (string?)(r.visit_end_time?.ToString()), (string?)r.groups_json))
-                .ToList();
+            var existing = ExistingGroups(db, providerId);
             var (ok, _) = ScheduleLogic.CheckCapacity(groups, existing, shifts);
-            if (!ok) return "This provider is fully booked for the selected time (maximum 6 residents per hour).";
+
+            if (!ok)
+            {
+                return "This provider is fully booked for the selected time (maximum 6 residents per hour).";
+            }
+
             return null;
         }
 
+        // "2026-12-01" (ya koi bhi tareekh wala text) -> DateTime. Samajh na aaye to aaj ki tareekh.
+        private static DateTime ReadStartDate(string rawDate)
+        {
+            if (string.IsNullOrWhiteSpace(rawDate))
+            {
+                return DateTime.Today;
+            }
+
+            if (DateTime.TryParse(rawDate, out DateTime parsed))
+            {
+                return parsed.Date;
+            }
+
+            if (rawDate.Length >= 10 &&
+                DateTime.TryParseExact(rawDate.Substring(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime first10))
+            {
+                return first10;
+            }
+
+            return DateTime.Today;
+        }
+
+        // JSON body se value padhna (naam ka capital / small hona farq nahi karta)
         private static int ReadInt(JsonElement body, string name)
         {
             foreach (var p in body.EnumerateObject())
             {
-                if (!string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
-                if (p.Value.ValueKind == JsonValueKind.Number) return p.Value.GetInt32();
-                if (int.TryParse(p.Value.GetString(), out var v)) return v;
+                if (!string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (p.Value.ValueKind == JsonValueKind.Number)
+                {
+                    return p.Value.GetInt32();
+                }
+
+                if (int.TryParse(p.Value.GetString(), out var v))
+                {
+                    return v;
+                }
             }
             return 0;
         }
@@ -205,200 +571,23 @@ namespace fyp2.Controllers
         {
             foreach (var p in body.EnumerateObject())
             {
-                if (!string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
-                if (p.Value.ValueKind == JsonValueKind.String) return p.Value.GetString() ?? fallback;
-                if (p.Value.ValueKind != JsonValueKind.Null && p.Value.ValueKind != JsonValueKind.Undefined) return p.Value.ToString() ?? fallback;
+                if (!string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (p.Value.ValueKind == JsonValueKind.String)
+                {
+                    return p.Value.GetString() ?? fallback;
+                }
+
+                if (p.Value.ValueKind != JsonValueKind.Null && p.Value.ValueKind != JsonValueKind.Undefined)
+                {
+                    return p.Value.ToString() ?? fallback;
+                }
             }
             return fallback;
         }
-
-        [HttpGet("provider/{providerId}")]
-        public async Task<IActionResult> GetByProvider(int providerId)
-        {
-            using IDbConnection conn = _db.CreateConnection();
-            string sql = @"
-                SELECT sr.request_id AS RequestId,
-                       sr.resident_id AS ResidentId,
-                       u.user_name AS ResidentName,
-                       u.contact_no AS ResidentContact,
-                       CONCAT_WS(', ', a.address_line, a.area, a.city) AS ResidentAddress,
-                       sr.provider_id AS ProviderId,
-                       sr.service_id AS ServiceId,
-                       s.service AS ServiceName,
-                       sr.start_date AS StartDate,
-                       sr.selected_days AS SelectedDays,
-                       sr.from_time AS FromTime,
-                       sr.to_time AS ToTime,
-                       sr.status AS Status,
-                       sr.notes AS Notes,
-                       sr.groups_json AS GroupsJson,
-                       sr.created_at AS CreatedAt
-                FROM ServiceRequest sr
-                JOIN `User` u ON sr.resident_id = u.user_id
-                JOIN Service s ON sr.service_id = s.service_id
-                LEFT JOIN Address a ON a.address_id = (
-                    SELECT MAX(address_id) FROM Address WHERE user_id = u.user_id
-                )
-                WHERE sr.provider_id = @ProviderId
-                ORDER BY sr.request_id DESC;
-            ";
-            var requests = await conn.QueryAsync(sql, new { ProviderId = providerId });
-            return Ok(requests);
-        }
-
-        [HttpGet("resident/{residentId}")]
-        public async Task<IActionResult> GetByResident(int residentId)
-        {
-            using IDbConnection conn = _db.CreateConnection();
-            string sql = @"
-                SELECT sr.request_id AS RequestId,
-                       sr.resident_id AS ResidentId,
-                       sr.provider_id AS ProviderId,
-                       up.user_name AS ProviderName,
-                       up.contact_no AS ProviderContact,
-                       sr.service_id AS ServiceId,
-                       s.service AS ServiceName,
-                       sr.start_date AS StartDate,
-                       sr.selected_days AS SelectedDays,
-                       sr.from_time AS FromTime,
-                       sr.to_time AS ToTime,
-                       sr.status AS Status,
-                       sr.notes AS Notes,
-                       sr.groups_json AS GroupsJson,
-                       sr.created_at AS CreatedAt
-                FROM ServiceRequest sr
-                JOIN ServiceProvider sp ON sr.provider_id = sp.provider_id
-                JOIN `User` up ON sp.user_id = up.user_id
-                JOIN Service s ON sr.service_id = s.service_id
-                WHERE sr.resident_id = @ResidentId
-                ORDER BY sr.request_id DESC;
-            ";
-            var requests = await conn.QueryAsync(sql, new { ResidentId = residentId });
-            return Ok(requests);
-        }
-
-        [HttpPost("{requestId}/accept")]
-        public async Task<IActionResult> AcceptRequest(int requestId)
-        {
-            using IDbConnection conn = _db.CreateConnection();
-            string getReqSql = @"
-                SELECT sr.*, s.service AS ServiceName, sp.user_id AS ProviderUserId, up.user_name AS ProviderName
-                FROM ServiceRequest sr
-                JOIN Service s ON sr.service_id = s.service_id
-                JOIN ServiceProvider sp ON sr.provider_id = sp.provider_id
-                JOIN `User` up ON sp.user_id = up.user_id
-                WHERE sr.request_id = @RequestId
-                LIMIT 1;
-            ";
-            var req = await conn.QueryFirstOrDefaultAsync(getReqSql, new { RequestId = requestId });
-            if (req == null) return NotFound(new { message = "Service request not found." });
-
-            // An answered request can not be answered again (it would create a second subscription)
-            if (!string.Equals((string)req.status, "PENDING", StringComparison.OrdinalIgnoreCase))
-            {
-                return BadRequest(new { message = $"This request is already {((string)req.status).ToLowerInvariant()}." });
-            }
-
-            int providerId = (int)req.provider_id;
-            List<RequestGroup> groups = ScheduleLogic.GroupsOfSubscription(
-                (string?)req.selected_days, (string?)(req.from_time?.ToString()), (string?)(req.to_time?.ToString()), (string?)req.groups_json);
-
-            // Capacity check (max 6 residents per hour) against the provider's other ACTIVE subscriptions
-            var shifts = await _providers.GetShiftWindows(providerId);
-            var existing = (await conn.QueryAsync(@"
-                SELECT schedule, visit_time, visit_end_time, groups_json
-                FROM Subscription WHERE provider_id = @providerId AND status = 'ACTIVE';", new { providerId }))
-                .Select(r => (List<RequestGroup>)ScheduleLogic.GroupsOfSubscription((string?)r.schedule, (string?)(r.visit_time?.ToString()), (string?)(r.visit_end_time?.ToString()), (string?)r.groups_json))
-                .ToList();
-            var (hasRoom, _) = ScheduleLogic.CheckCapacity(groups, existing, shifts);
-            if (!hasRoom)
-            {
-                return BadRequest(new
-                {
-                    message = "Cannot accept request. You have reached the maximum capacity of 6 residents for this 1-hour time slot (10 mins per resident)."
-                });
-            }
-
-            // The daily rate comes from the provider's own price list x what the resident ordered
-            var prices = await _providers.GetPriceMap(providerId);
-            var (monthly, dailyRate, _) = ScheduleLogic.Estimate(groups, prices);
-            // no invented price: if the provider has not priced the ordered items the rate stays 0 (shown as "price not set")
-
-            var allDays = ScheduleLogic.AllDays(groups);
-            var (outerFrom, outerTo) = ScheduleLogic.OuterWindow(groups);
-
-            string sDate = DateTime.Today.ToString("yyyy-MM-dd");
-            try { if (req.start_date != null) sDate = Convert.ToDateTime(req.start_date).ToString("yyyy-MM-dd"); } catch { }
-
-            await conn.ExecuteAsync("UPDATE ServiceRequest SET status = 'ACCEPTED' WHERE request_id = @RequestId;", new { RequestId = requestId });
-
-            int subId = await conn.ExecuteScalarAsync<int>(@"
-                INSERT INTO Subscription
-                (request_id, resident_id, provider_id, service_id, start_date, product_details, schedule, visit_time, visit_end_time, daily_rate, groups_json, status)
-                VALUES
-                (@RequestId, @ResidentId, @ProviderId, @ServiceId, @StartDate, @ProductDetails, @Schedule, @VisitTime, @VisitEndTime, @DailyRate, @GroupsJson, 'ACTIVE');
-                SELECT LAST_INSERT_ID();", new
-            {
-                RequestId = requestId,
-                ResidentId = (int)req.resident_id,
-                ProviderId = providerId,
-                ServiceId = (int)req.service_id,
-                StartDate = sDate,
-                ProductDetails = ScheduleLogic.Describe(groups),
-                Schedule = string.Join(",", allDays.Select(ScheduleLogic.FullDayName)),
-                VisitTime = ScheduleLogic.ToHms(outerFrom),
-                VisitEndTime = ScheduleLogic.ToHms(outerTo),
-                DailyRate = dailyRate,
-                GroupsJson = ScheduleLogic.GroupsToJson(groups)
-            });
-
-            await conn.ExecuteAsync(@"
-                INSERT INTO Notification (user_id, title, message, type, is_read, created_at)
-                VALUES (@UserId, @Title, @Message, 'REQUEST', 0, NOW());", new
-            {
-                UserId = (int)req.resident_id,
-                Title = "Service Request Accepted! 🎉",
-                Message = $"{req.ProviderName} accepted your {req.ServiceName} request. Visit time: {ScheduleLogic.ToHms(outerFrom).Substring(0, 5)} - {ScheduleLogic.ToHms(outerTo).Substring(0, 5)}. Service is now active!"
-            });
-
-            return Ok(new { message = "Request accepted and subscription activated!", subscriptionId = subId, estimatedMonthly = monthly });
-        }
-
-        [HttpPost("{requestId}/reject")]
-        public async Task<IActionResult> RejectRequest(int requestId)
-        {
-            using IDbConnection conn = _db.CreateConnection();
-            string getReqSql = @"
-                SELECT sr.*, s.service AS ServiceName, up.user_name AS ProviderName
-                FROM ServiceRequest sr
-                JOIN Service s ON sr.service_id = s.service_id
-                JOIN ServiceProvider sp ON sr.provider_id = sp.provider_id
-                JOIN `User` up ON sp.user_id = up.user_id
-                WHERE sr.request_id = @RequestId
-                LIMIT 1;
-            ";
-            var req = await conn.QueryFirstOrDefaultAsync(getReqSql, new { RequestId = requestId });
-            if (req == null) return NotFound(new { message = "Service request not found." });
-            if (!string.Equals((string)req.status, "PENDING", StringComparison.OrdinalIgnoreCase))
-            {
-                return BadRequest(new { message = $"This request is already {((string)req.status).ToLowerInvariant()}." });
-            }
-
-            await conn.ExecuteAsync("UPDATE ServiceRequest SET status = 'REJECTED' WHERE request_id = @RequestId;", new { RequestId = requestId });
-
-            // Notify resident of rejection
-            string notifSql = @"
-                INSERT INTO Notification (user_id, title, message, type, is_read, created_at)
-                VALUES (@UserId, @Title, @Message, 'REQUEST', 0, NOW());
-            ";
-            await conn.ExecuteAsync(notifSql, new
-            {
-                UserId = (int)req.resident_id,
-                Title = "Service Request Rejected ❌",
-                Message = $"{req.ProviderName} rejected your {req.ServiceName} request. You can search and send the request to another service provider."
-            });
-
-            return Ok(new { message = "Request rejected." });
-        }
     }
 }
+
