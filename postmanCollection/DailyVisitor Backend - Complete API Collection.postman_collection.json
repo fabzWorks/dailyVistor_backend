@@ -1,0 +1,3062 @@
+{
+	"info": {
+		"_postman_id": "59ac56d2-2c67-4bc8-baaf-4ac2332fbb5d",
+		"name": "DailyVisitor Backend - Complete API Collection",
+		"description": "Generated from the uploaded dailyVistor_backend source ZIP. Includes 92 controller actions grouped by controller. Uses canonical /api/... routes where route aliases exist. Set baseUrl to your backend URL. Query values are starter placeholders; JSON bodies marked {} must be completed according to the endpoint's request model.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "37697872",
+		"_collection_link": "https://security-geoscientist-62009623-s-team.postman.co/workspace/DailyVisitorProject~a0b908bb-7683-4bf2-be79-fa4cbfb90f3b/collection/37697872-59ac56d2-2c67-4bc8-baaf-4ac2332fbb5d?action=share&source=collection_link&creator=37697872"
+	},
+	"item": [
+		{
+			"name": "ServiceProvider",
+			"item": [
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider?userId={{userId}}&serviceRadiusKm={{serviceRadiusKm}}&serviceId={{serviceId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								},
+								{
+									"key": "serviceRadiusKm",
+									"value": "{{serviceRadiusKm}}"
+								},
+								{
+									"key": "serviceId",
+									"value": "{{serviceId}}"
+								}
+							]
+						},
+						"description": "Controller action: Create. Query parameters: userId, serviceRadiusKm, serviceId."
+					},
+					"response": []
+				},
+				{
+					"name": "GetAll (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider"
+							]
+						},
+						"description": "Controller action: GetAll."
+					},
+					"response": []
+				},
+				{
+					"name": "GetById (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: GetById."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByUserId (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/user/{{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"user",
+								"{{userId}}"
+							]
+						},
+						"description": "Controller action: GetByUserId."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByServiceId (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/service/{{serviceId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"service",
+								"{{serviceId}}"
+							]
+						},
+						"description": "Controller action: GetByServiceId."
+					},
+					"response": []
+				},
+				{
+					"name": "GetNearby (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/nearby/{{userId}}?serviceId={{serviceId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"nearby",
+								"{{userId}}"
+							],
+							"query": [
+								{
+									"key": "serviceId",
+									"value": "{{serviceId}}"
+								}
+							]
+						},
+						"description": "Controller action: GetNearby. Query parameters: serviceId."
+					},
+					"response": []
+				},
+				{
+					"name": "Update (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/{{userId}}?serviceRadiusKm={{serviceRadiusKm}}&serviceId={{serviceId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"{{userId}}"
+							],
+							"query": [
+								{
+									"key": "serviceRadiusKm",
+									"value": "{{serviceRadiusKm}}"
+								},
+								{
+									"key": "serviceId",
+									"value": "{{serviceId}}"
+								}
+							]
+						},
+						"description": "Controller action: Update. Query parameters: serviceRadiusKm, serviceId."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete (DELETE)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: Delete."
+					},
+					"response": []
+				},
+				{
+					"name": "GetProducts (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/{{providerId}}/products",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"{{providerId}}",
+								"products"
+							]
+						},
+						"description": "Controller action: GetProducts."
+					},
+					"response": []
+				},
+				{
+					"name": "SaveProducts (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/{{providerId}}/products",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"{{providerId}}",
+								"products"
+							]
+						},
+						"description": "Controller action: SaveProducts. JSON request body required; fill the fields expected by the controller. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				},
+				{
+					"name": "GetSummary (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/{{providerId}}/summary",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"{{providerId}}",
+								"summary"
+							]
+						},
+						"description": "Controller action: GetSummary."
+					},
+					"response": []
+				},
+				{
+					"name": "FindProvider (POST)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/serviceprovider/find-provider?residentIdQuery={{residentIdQuery}}&serviceTypeQuery={{serviceTypeQuery}}&fromTimeQuery={{fromTimeQuery}}&toTimeQuery={{toTimeQuery}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"serviceprovider",
+								"find-provider"
+							],
+							"query": [
+								{
+									"key": "residentIdQuery",
+									"value": "{{residentIdQuery}}"
+								},
+								{
+									"key": "serviceTypeQuery",
+									"value": "{{serviceTypeQuery}}"
+								},
+								{
+									"key": "fromTimeQuery",
+									"value": "{{fromTimeQuery}}"
+								},
+								{
+									"key": "toTimeQuery",
+									"value": "{{toTimeQuery}}"
+								}
+							]
+						},
+						"description": "Controller action: FindProvider. Query parameters: residentIdQuery, serviceTypeQuery, fromTimeQuery, toTimeQuery. JSON request body required; fill the fields expected by the controller. Additional route aliases exist in source: /api/my/residents/find-provider, /api/residents/find-provider, /api/serviceprovider/search, /api/my/residents/find-provider, /api/residents/find-provider. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Address",
+			"item": [
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/address?userId={{userId}}&latitude={{latitude}}&longitude={{longitude}}&country={{country}}&province={{province}}&city={{city}}&area={{area}}&locationType={{locationType}}&addressLine={{addressLine}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"address"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								},
+								{
+									"key": "latitude",
+									"value": "{{latitude}}"
+								},
+								{
+									"key": "longitude",
+									"value": "{{longitude}}"
+								},
+								{
+									"key": "country",
+									"value": "{{country}}"
+								},
+								{
+									"key": "province",
+									"value": "{{province}}"
+								},
+								{
+									"key": "city",
+									"value": "{{city}}"
+								},
+								{
+									"key": "area",
+									"value": "{{area}}"
+								},
+								{
+									"key": "locationType",
+									"value": "{{locationType}}"
+								},
+								{
+									"key": "addressLine",
+									"value": "{{addressLine}}"
+								}
+							]
+						},
+						"description": "Controller action: Create. Query parameters: userId, latitude, longitude, country, province, city, area, locationType, addressLine."
+					},
+					"response": []
+				},
+				{
+					"name": "GetAll (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/address",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"address"
+							]
+						},
+						"description": "Controller action: GetAll."
+					},
+					"response": []
+				},
+				{
+					"name": "GetById (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/address/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"address",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: GetById."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByUserId (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/address/user/{{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"address",
+								"user",
+								"{{userId}}"
+							]
+						},
+						"description": "Controller action: GetByUserId."
+					},
+					"response": []
+				},
+				{
+					"name": "Update (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/address/{{id}}?latitude={{latitude}}&longitude={{longitude}}&country={{country}}&province={{province}}&city={{city}}&area={{area}}&locationType={{locationType}}&addressLine={{addressLine}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"address",
+								"{{id}}"
+							],
+							"query": [
+								{
+									"key": "latitude",
+									"value": "{{latitude}}"
+								},
+								{
+									"key": "longitude",
+									"value": "{{longitude}}"
+								},
+								{
+									"key": "country",
+									"value": "{{country}}"
+								},
+								{
+									"key": "province",
+									"value": "{{province}}"
+								},
+								{
+									"key": "city",
+									"value": "{{city}}"
+								},
+								{
+									"key": "area",
+									"value": "{{area}}"
+								},
+								{
+									"key": "locationType",
+									"value": "{{locationType}}"
+								},
+								{
+									"key": "addressLine",
+									"value": "{{addressLine}}"
+								}
+							]
+						},
+						"description": "Controller action: Update. Query parameters: latitude, longitude, country, province, city, area, locationType, addressLine."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete (DELETE)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/address/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"address",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: Delete."
+					},
+					"response": []
+				},
+				{
+					"name": "GetNearby (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/address/nearby?currentUserId={{currentUserId}}&role={{role}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"address",
+								"nearby"
+							],
+							"query": [
+								{
+									"key": "currentUserId",
+									"value": "{{currentUserId}}"
+								},
+								{
+									"key": "role",
+									"value": "{{role}}"
+								}
+							]
+						},
+						"description": "Controller action: GetNearby. Query parameters: currentUserId, role."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Alternate",
+			"item": [
+				{
+					"name": "GetByUser (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate/user/{{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate",
+								"user",
+								"{{userId}}"
+							]
+						},
+						"description": "Controller action: GetByUser."
+					},
+					"response": []
+				},
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate?userId={{userId}}&userRole={{userRole}}&name={{name}}&phone={{phone}}&address={{address}}&locationNote={{locationNote}}&alternateType={{alternateType}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								},
+								{
+									"key": "userRole",
+									"value": "{{userRole}}"
+								},
+								{
+									"key": "name",
+									"value": "{{name}}"
+								},
+								{
+									"key": "phone",
+									"value": "{{phone}}"
+								},
+								{
+									"key": "address",
+									"value": "{{address}}"
+								},
+								{
+									"key": "locationNote",
+									"value": "{{locationNote}}"
+								},
+								{
+									"key": "alternateType",
+									"value": "{{alternateType}}"
+								}
+							]
+						},
+						"description": "Controller action: Create. Query parameters: userId, userRole, name, phone, address, locationNote, alternateType."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete (DELETE)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate/{{id}}?userId={{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate",
+								"{{id}}"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								}
+							]
+						},
+						"description": "Controller action: Delete. Query parameters: userId."
+					},
+					"response": []
+				},
+				{
+					"name": "UpdateStatus (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate/{{id}}/status?status={{status}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate",
+								"{{id}}",
+								"status"
+							],
+							"query": [
+								{
+									"key": "status",
+									"value": "{{status}}"
+								}
+							]
+						},
+						"description": "Controller action: UpdateStatus. Query parameters: status."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "AlternateWorkflow",
+			"item": [
+				{
+					"name": "NearbyProviders (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate-workflow/nearby-providers/{{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate-workflow",
+								"nearby-providers",
+								"{{userId}}"
+							]
+						},
+						"description": "Controller action: NearbyProviders."
+					},
+					"response": []
+				},
+				{
+					"name": "Nearby (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate-workflow/nearby/{{userId}}?radiusKm={{radiusKm}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate-workflow",
+								"nearby",
+								"{{userId}}"
+							],
+							"query": [
+								{
+									"key": "radiusKm",
+									"value": "{{radiusKm}}"
+								}
+							]
+						},
+						"description": "Controller action: Nearby. Query parameters: radiusKm."
+					},
+					"response": []
+				},
+				{
+					"name": "Invite (POST)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate-workflow/invitations",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate-workflow",
+								"invitations"
+							]
+						},
+						"description": "Controller action: Invite. JSON request body required; fill the fields expected by the controller. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				},
+				{
+					"name": "Invitations (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate-workflow/invitations/{{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate-workflow",
+								"invitations",
+								"{{userId}}"
+							]
+						},
+						"description": "Controller action: Invitations."
+					},
+					"response": []
+				},
+				{
+					"name": "Respond (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/alternate-workflow/invitations/{{id}}/respond",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"alternate-workflow",
+								"invitations",
+								"{{id}}",
+								"respond"
+							]
+						},
+						"description": "Controller action: Respond. JSON request body required; fill the fields expected by the controller. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Attendance",
+			"item": [
+				{
+					"name": "GetBySubscription (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/subscription/{{subscriptionId}}?year={{year}}&month={{month}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"subscription",
+								"{{subscriptionId}}"
+							],
+							"query": [
+								{
+									"key": "year",
+									"value": "{{year}}"
+								},
+								{
+									"key": "month",
+									"value": "{{month}}"
+								}
+							]
+						},
+						"description": "Controller action: GetBySubscription. Query parameters: year, month."
+					},
+					"response": []
+				},
+				{
+					"name": "GetReport (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/report?subscriptionId={{subscriptionId}}&month={{month}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"report"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "month",
+									"value": "{{month}}"
+								}
+							]
+						},
+						"description": "Controller action: GetReport. Query parameters: subscriptionId, month."
+					},
+					"response": []
+				},
+				{
+					"name": "GetTodayJobs (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/today/{{providerId}}?date={{date}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"today",
+								"{{providerId}}"
+							],
+							"query": [
+								{
+									"key": "date",
+									"value": "{{date}}"
+								}
+							]
+						},
+						"description": "Controller action: GetTodayJobs. Query parameters: date."
+					},
+					"response": []
+				},
+				{
+					"name": "GetResidentSchedule (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/resident/{{residentId}}?date={{date}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"resident",
+								"{{residentId}}"
+							],
+							"query": [
+								{
+									"key": "date",
+									"value": "{{date}}"
+								}
+							]
+						},
+						"description": "Controller action: GetResidentSchedule. Query parameters: date."
+					},
+					"response": []
+				},
+				{
+					"name": "MarkVisit (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/visit?subscriptionId={{subscriptionId}}&visitStatus={{visitStatus}}&visitDate={{visitDate}}&status={{status}}&notes={{notes}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"visit"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "visitStatus",
+									"value": "{{visitStatus}}"
+								},
+								{
+									"key": "visitDate",
+									"value": "{{visitDate}}"
+								},
+								{
+									"key": "status",
+									"value": "{{status}}"
+								},
+								{
+									"key": "notes",
+									"value": "{{notes}}"
+								}
+							]
+						},
+						"description": "Controller action: MarkVisit. Query parameters: subscriptionId, visitStatus, visitDate, status, notes."
+					},
+					"response": []
+				},
+				{
+					"name": "StartTrip (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/trip/start?subscriptionId={{subscriptionId}}&date={{date}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"trip",
+								"start"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "date",
+									"value": "{{date}}"
+								}
+							]
+						},
+						"description": "Controller action: StartTrip. Query parameters: subscriptionId, date."
+					},
+					"response": []
+				},
+				{
+					"name": "TripNear (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/trip/near?subscriptionId={{subscriptionId}}&etaMinutes={{etaMinutes}}&date={{date}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"trip",
+								"near"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "etaMinutes",
+									"value": "{{etaMinutes}}"
+								},
+								{
+									"key": "date",
+									"value": "{{date}}"
+								}
+							]
+						},
+						"description": "Controller action: TripNear. Query parameters: subscriptionId, etaMinutes, date."
+					},
+					"response": []
+				},
+				{
+					"name": "SaveNote (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/note?subscriptionId={{subscriptionId}}&note={{note}}&date={{date}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"note"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "note",
+									"value": "{{note}}"
+								},
+								{
+									"key": "date",
+									"value": "{{date}}"
+								}
+							]
+						},
+						"description": "Controller action: SaveNote. Query parameters: subscriptionId, note, date."
+					},
+					"response": []
+				},
+				{
+					"name": "AdjustDay (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/adjust?subscriptionId={{subscriptionId}}&date={{date}}&isSkipped={{isSkipped}}&quantity={{quantity}}&notes={{notes}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"adjust"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "date",
+									"value": "{{date}}"
+								},
+								{
+									"key": "isSkipped",
+									"value": "{{isSkipped}}"
+								},
+								{
+									"key": "quantity",
+									"value": "{{quantity}}"
+								},
+								{
+									"key": "notes",
+									"value": "{{notes}}"
+								}
+							]
+						},
+						"description": "Controller action: AdjustDay. Query parameters: subscriptionId, date, isSkipped, quantity, notes."
+					},
+					"response": []
+				},
+				{
+					"name": "RequestAdjustment (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/request-adjustment?subscriptionId={{subscriptionId}}&date={{date}}&isSkipped={{isSkipped}}&quantity={{quantity}}&notes={{notes}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"request-adjustment"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "date",
+									"value": "{{date}}"
+								},
+								{
+									"key": "isSkipped",
+									"value": "{{isSkipped}}"
+								},
+								{
+									"key": "quantity",
+									"value": "{{quantity}}"
+								},
+								{
+									"key": "notes",
+									"value": "{{notes}}"
+								}
+							]
+						},
+						"description": "Controller action: RequestAdjustment. Query parameters: subscriptionId, date, isSkipped, quantity, notes."
+					},
+					"response": []
+				},
+				{
+					"name": "RespondAdjustment (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/attendance/respond-adjustment?subscriptionId={{subscriptionId}}&date={{date}}&action={{action}}&counterQuantity={{counterQuantity}}&counterNotes={{counterNotes}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"attendance",
+								"respond-adjustment"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "date",
+									"value": "{{date}}"
+								},
+								{
+									"key": "action",
+									"value": "{{action}}"
+								},
+								{
+									"key": "counterQuantity",
+									"value": "{{counterQuantity}}"
+								},
+								{
+									"key": "counterNotes",
+									"value": "{{counterNotes}}"
+								}
+							]
+						},
+						"description": "Controller action: RespondAdjustment. Query parameters: subscriptionId, date, action, counterQuantity, counterNotes."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Auth",
+			"item": [
+				{
+					"name": "Register (POST)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/auth/register",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"register"
+							]
+						},
+						"description": "Controller action: Register. JSON request body required; fill the fields expected by the controller. Additional route aliases exist in source: /api/my/residents/signup, /api/residents/signup, /api/my/visitors/signup, /api/visitors/signup. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				},
+				{
+					"name": "Login (POST)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/auth/login",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"login"
+							]
+						},
+						"description": "Controller action: Login. JSON request body required; fill the fields expected by the controller. Additional route aliases exist in source: /api/my/residents/login, /api/residents/login, /api/my/visitors/login, /api/visitors/login. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Catalog",
+			"item": [
+				{
+					"name": "GetServices (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/catalog/services",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"catalog",
+								"services"
+							]
+						},
+						"description": "Controller action: GetServices."
+					},
+					"response": []
+				},
+				{
+					"name": "GetProducts (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/catalog/products?serviceId={{serviceId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"catalog",
+								"products"
+							],
+							"query": [
+								{
+									"key": "serviceId",
+									"value": "{{serviceId}}"
+								}
+							]
+						},
+						"description": "Controller action: GetProducts. Query parameters: serviceId."
+					},
+					"response": []
+				},
+				{
+					"name": "GetProviderPrices (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/catalog/providers/{{providerId}}/prices",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"catalog",
+								"providers",
+								"{{providerId}}",
+								"prices"
+							]
+						},
+						"description": "Controller action: GetProviderPrices."
+					},
+					"response": []
+				},
+				{
+					"name": "SetProviderPrice (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/catalog/providers/{{providerId}}/prices?productId={{productId}}&price={{price}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"catalog",
+								"providers",
+								"{{providerId}}",
+								"prices"
+							],
+							"query": [
+								{
+									"key": "productId",
+									"value": "{{productId}}"
+								},
+								{
+									"key": "price",
+									"value": "{{price}}"
+								}
+							]
+						},
+						"description": "Controller action: SetProviderPrice. Query parameters: productId, price."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Notification",
+			"item": [
+				{
+					"name": "GetByUser (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/notification/user/{{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"notification",
+								"user",
+								"{{userId}}"
+							]
+						},
+						"description": "Controller action: GetByUser."
+					},
+					"response": []
+				},
+				{
+					"name": "UnreadCount (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/notification/user/{{userId}}/unread-count",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"notification",
+								"user",
+								"{{userId}}",
+								"unread-count"
+							]
+						},
+						"description": "Controller action: UnreadCount."
+					},
+					"response": []
+				},
+				{
+					"name": "ReadAll (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/notification/user/{{userId}}/read-all",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"notification",
+								"user",
+								"{{userId}}",
+								"read-all"
+							]
+						},
+						"description": "Controller action: ReadAll."
+					},
+					"response": []
+				},
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/notification?userId={{userId}}&title={{title}}&message={{message}}&type={{type}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"notification"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								},
+								{
+									"key": "title",
+									"value": "{{title}}"
+								},
+								{
+									"key": "message",
+									"value": "{{message}}"
+								},
+								{
+									"key": "type",
+									"value": "{{type}}"
+								}
+							]
+						},
+						"description": "Controller action: Create. Query parameters: userId, title, message, type."
+					},
+					"response": []
+				},
+				{
+					"name": "MarkAsRead (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/notification/{{id}}/read?userId={{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"notification",
+								"{{id}}",
+								"read"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								}
+							]
+						},
+						"description": "Controller action: MarkAsRead. Query parameters: userId."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete (DELETE)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/notification/{{id}}?userId={{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"notification",
+								"{{id}}"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								}
+							]
+						},
+						"description": "Controller action: Delete. Query parameters: userId."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "OutOfStation",
+			"item": [
+				{
+					"name": "GetByUser (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/outofstation/user/{{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"outofstation",
+								"user",
+								"{{userId}}"
+							]
+						},
+						"description": "Controller action: GetByUser."
+					},
+					"response": []
+				},
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/outofstation?userId={{userId}}&userRole={{userRole}}&startDate={{startDate}}&endDate={{endDate}}&action={{action}}&alternateId={{alternateId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"outofstation"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								},
+								{
+									"key": "userRole",
+									"value": "{{userRole}}"
+								},
+								{
+									"key": "startDate",
+									"value": "{{startDate}}"
+								},
+								{
+									"key": "endDate",
+									"value": "{{endDate}}"
+								},
+								{
+									"key": "action",
+									"value": "{{action}}"
+								},
+								{
+									"key": "alternateId",
+									"value": "{{alternateId}}"
+								}
+							]
+						},
+						"description": "Controller action: Create. Query parameters: userId, userRole, startDate, endDate, action, alternateId."
+					},
+					"response": []
+				},
+				{
+					"name": "Cancel (DELETE)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/outofstation/{{id}}?userId={{userId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"outofstation",
+								"{{id}}"
+							],
+							"query": [
+								{
+									"key": "userId",
+									"value": "{{userId}}"
+								}
+							]
+						},
+						"description": "Controller action: Cancel. Query parameters: userId."
+					},
+					"response": []
+				},
+				{
+					"name": "GetDecisions (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/outofstation/{{oosId}}/decisions",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"outofstation",
+								"{{oosId}}",
+								"decisions"
+							]
+						},
+						"description": "Controller action: GetDecisions."
+					},
+					"response": []
+				},
+				{
+					"name": "SaveDecisions (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/outofstation/{{oosId}}/decisions",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"outofstation",
+								"{{oosId}}",
+								"decisions"
+							]
+						},
+						"description": "Controller action: SaveDecisions. JSON request body required; fill the fields expected by the controller. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Payment",
+			"item": [
+				{
+					"name": "GetMonthlyPayment (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/payment/subscription/{{subscriptionId}}?billingMonth={{billingMonth}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"payment",
+								"subscription",
+								"{{subscriptionId}}"
+							],
+							"query": [
+								{
+									"key": "billingMonth",
+									"value": "{{billingMonth}}"
+								}
+							]
+						},
+						"description": "Controller action: GetMonthlyPayment. Query parameters: billingMonth."
+					},
+					"response": []
+				},
+				{
+					"name": "ConfirmPayment (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/payment/confirm?subscriptionId={{subscriptionId}}&billingMonth={{billingMonth}}&amount={{amount}}&presentDays={{presentDays}}&dailyRate={{dailyRate}}&method={{method}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"payment",
+								"confirm"
+							],
+							"query": [
+								{
+									"key": "subscriptionId",
+									"value": "{{subscriptionId}}"
+								},
+								{
+									"key": "billingMonth",
+									"value": "{{billingMonth}}"
+								},
+								{
+									"key": "amount",
+									"value": "{{amount}}"
+								},
+								{
+									"key": "presentDays",
+									"value": "{{presentDays}}"
+								},
+								{
+									"key": "dailyRate",
+									"value": "{{dailyRate}}"
+								},
+								{
+									"key": "method",
+									"value": "{{method}}"
+								}
+							]
+						},
+						"description": "Controller action: ConfirmPayment. Query parameters: subscriptionId, billingMonth, amount, presentDays, dailyRate, method."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByResident (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/payment/resident/{{residentId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"payment",
+								"resident",
+								"{{residentId}}"
+							]
+						},
+						"description": "Controller action: GetByResident."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByProvider (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/payment/provider/{{providerId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"payment",
+								"provider",
+								"{{providerId}}"
+							]
+						},
+						"description": "Controller action: GetByProvider."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Service",
+			"item": [
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/service?service={{service}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"service"
+							],
+							"query": [
+								{
+									"key": "service",
+									"value": "{{service}}"
+								}
+							]
+						},
+						"description": "Controller action: Create. Query parameters: service."
+					},
+					"response": []
+				},
+				{
+					"name": "GetAll (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/service",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"service"
+							]
+						},
+						"description": "Controller action: GetAll."
+					},
+					"response": []
+				},
+				{
+					"name": "GetById (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/service/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"service",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: GetById."
+					},
+					"response": []
+				},
+				{
+					"name": "Update (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/service/{{id}}?service={{service}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"service",
+								"{{id}}"
+							],
+							"query": [
+								{
+									"key": "service",
+									"value": "{{service}}"
+								}
+							]
+						},
+						"description": "Controller action: Update. Query parameters: service."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete (DELETE)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/service/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"service",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: Delete."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "ServiceRequest",
+			"item": [
+				{
+					"name": "CreateServiceRequest (POST)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/servicerequest",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"servicerequest"
+							]
+						},
+						"description": "Controller action: CreateServiceRequest. JSON request body required; fill the fields expected by the controller. Additional route aliases exist in source: /api/my/residents/service-request, /api/residents/service-request. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByProvider (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/servicerequest/provider/{{providerId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"servicerequest",
+								"provider",
+								"{{providerId}}"
+							]
+						},
+						"description": "Controller action: GetByProvider."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByResident (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/servicerequest/resident/{{residentId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"servicerequest",
+								"resident",
+								"{{residentId}}"
+							]
+						},
+						"description": "Controller action: GetByResident."
+					},
+					"response": []
+				},
+				{
+					"name": "AcceptRequest (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/servicerequest/{{requestId}}/accept",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"servicerequest",
+								"{{requestId}}",
+								"accept"
+							]
+						},
+						"description": "Controller action: AcceptRequest."
+					},
+					"response": []
+				},
+				{
+					"name": "RejectRequest (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/servicerequest/{{requestId}}/reject",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"servicerequest",
+								"{{requestId}}",
+								"reject"
+							]
+						},
+						"description": "Controller action: RejectRequest."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Testing",
+			"item": [
+				{
+					"name": "GetAll (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/testing",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"testing"
+							]
+						},
+						"description": "Controller action: GetAll."
+					},
+					"response": []
+				},
+				{
+					"name": "GetById (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/testing/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"testing",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: GetById."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Shift",
+			"item": [
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/shift?providerId={{providerId}}&startTime={{startTime}}&endTime={{endTime}}&days={{days}}&label={{label}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"shift"
+							],
+							"query": [
+								{
+									"key": "providerId",
+									"value": "{{providerId}}"
+								},
+								{
+									"key": "startTime",
+									"value": "{{startTime}}"
+								},
+								{
+									"key": "endTime",
+									"value": "{{endTime}}"
+								},
+								{
+									"key": "days",
+									"value": "{{days}}"
+								},
+								{
+									"key": "label",
+									"value": "{{label}}"
+								}
+							]
+						},
+						"description": "Controller action: Create. Query parameters: providerId, startTime, endTime, days, label."
+					},
+					"response": []
+				},
+				{
+					"name": "GetAll (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/shift",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"shift"
+							]
+						},
+						"description": "Controller action: GetAll."
+					},
+					"response": []
+				},
+				{
+					"name": "GetById (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/shift/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"shift",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: GetById."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByProviderId (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/shift/provider/{{providerId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"shift",
+								"provider",
+								"{{providerId}}"
+							]
+						},
+						"description": "Controller action: GetByProviderId."
+					},
+					"response": []
+				},
+				{
+					"name": "Update (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/shift/{{id}}?providerId={{providerId}}&startTime={{startTime}}&endTime={{endTime}}&days={{days}}&label={{label}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"shift",
+								"{{id}}"
+							],
+							"query": [
+								{
+									"key": "providerId",
+									"value": "{{providerId}}"
+								},
+								{
+									"key": "startTime",
+									"value": "{{startTime}}"
+								},
+								{
+									"key": "endTime",
+									"value": "{{endTime}}"
+								},
+								{
+									"key": "days",
+									"value": "{{days}}"
+								},
+								{
+									"key": "label",
+									"value": "{{label}}"
+								}
+							]
+						},
+						"description": "Controller action: Update. Query parameters: providerId, startTime, endTime, days, label."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete (DELETE)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/shift/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"shift",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: Delete."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Subscription",
+			"item": [
+				{
+					"name": "GetById (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/subscription/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"subscription",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: GetById."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByResident (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/subscription/resident/{{residentId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"subscription",
+								"resident",
+								"{{residentId}}"
+							]
+						},
+						"description": "Controller action: GetByResident."
+					},
+					"response": []
+				},
+				{
+					"name": "GetByProvider (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/subscription/provider/{{providerId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"subscription",
+								"provider",
+								"{{providerId}}"
+							]
+						},
+						"description": "Controller action: GetByProvider."
+					},
+					"response": []
+				},
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/subscription",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"subscription"
+							]
+						},
+						"description": "Controller action: Create. JSON request body required; fill the fields expected by the controller. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				},
+				{
+					"name": "UpdateStatus (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/subscription/{{id}}/status?status={{status}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"subscription",
+								"{{id}}",
+								"status"
+							],
+							"query": [
+								{
+									"key": "status",
+									"value": "{{status}}"
+								}
+							]
+						},
+						"description": "Controller action: UpdateStatus. Query parameters: status."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "User",
+			"item": [
+				{
+					"name": "Create (POST)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/user?userName={{userName}}&userEmail={{userEmail}}&userPassword={{userPassword}}&role={{role}}&gender={{gender}}&contactNo={{contactNo}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user"
+							],
+							"query": [
+								{
+									"key": "userName",
+									"value": "{{userName}}"
+								},
+								{
+									"key": "userEmail",
+									"value": "{{userEmail}}"
+								},
+								{
+									"key": "userPassword",
+									"value": "{{userPassword}}"
+								},
+								{
+									"key": "role",
+									"value": "{{role}}"
+								},
+								{
+									"key": "gender",
+									"value": "{{gender}}"
+								},
+								{
+									"key": "contactNo",
+									"value": "{{contactNo}}"
+								}
+							]
+						},
+						"description": "Controller action: Create. Query parameters: userName, userEmail, userPassword, role, gender, contactNo."
+					},
+					"response": []
+				},
+				{
+					"name": "ChangePassword (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/user/{{id}}/password",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user",
+								"{{id}}",
+								"password"
+							]
+						},
+						"description": "Controller action: ChangePassword. JSON request body required; fill the fields expected by the controller. Body is a valid empty JSON placeholder; add the required fields before sending."
+					},
+					"response": []
+				},
+				{
+					"name": "GetAll (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/user",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user"
+							]
+						},
+						"description": "Controller action: GetAll."
+					},
+					"response": []
+				},
+				{
+					"name": "GetById (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/user/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: GetById."
+					},
+					"response": []
+				},
+				{
+					"name": "Update (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/user/{{id}}?userName={{userName}}&gender={{gender}}&contactNo={{contactNo}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user",
+								"{{id}}"
+							],
+							"query": [
+								{
+									"key": "userName",
+									"value": "{{userName}}"
+								},
+								{
+									"key": "gender",
+									"value": "{{gender}}"
+								},
+								{
+									"key": "contactNo",
+									"value": "{{contactNo}}"
+								}
+							]
+						},
+						"description": "Controller action: Update. Query parameters: userName, gender, contactNo."
+					},
+					"response": []
+				},
+				{
+					"name": "GetFullProfile (GET)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/user/{{id}}/profile",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user",
+								"{{id}}",
+								"profile"
+							]
+						},
+						"description": "Controller action: GetFullProfile."
+					},
+					"response": []
+				},
+				{
+					"name": "UpdateFullProfile (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/user/{{id}}/profile?userName={{userName}}&userEmail={{userEmail}}&userPassword={{userPassword}}&gender={{gender}}&contactNo={{contactNo}}&country={{country}}&province={{province}}&city={{city}}&area={{area}}&addressLine={{addressLine}}&latitude={{latitude}}&longitude={{longitude}}&serviceId={{serviceId}}&serviceRadiusKm={{serviceRadiusKm}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user",
+								"{{id}}",
+								"profile"
+							],
+							"query": [
+								{
+									"key": "userName",
+									"value": "{{userName}}"
+								},
+								{
+									"key": "userEmail",
+									"value": "{{userEmail}}"
+								},
+								{
+									"key": "userPassword",
+									"value": "{{userPassword}}"
+								},
+								{
+									"key": "gender",
+									"value": "{{gender}}"
+								},
+								{
+									"key": "contactNo",
+									"value": "{{contactNo}}"
+								},
+								{
+									"key": "country",
+									"value": "{{country}}"
+								},
+								{
+									"key": "province",
+									"value": "{{province}}"
+								},
+								{
+									"key": "city",
+									"value": "{{city}}"
+								},
+								{
+									"key": "area",
+									"value": "{{area}}"
+								},
+								{
+									"key": "addressLine",
+									"value": "{{addressLine}}"
+								},
+								{
+									"key": "latitude",
+									"value": "{{latitude}}"
+								},
+								{
+									"key": "longitude",
+									"value": "{{longitude}}"
+								},
+								{
+									"key": "serviceId",
+									"value": "{{serviceId}}"
+								},
+								{
+									"key": "serviceRadiusKm",
+									"value": "{{serviceRadiusKm}}"
+								}
+							]
+						},
+						"description": "Controller action: UpdateFullProfile. Query parameters: userName, userEmail, userPassword, gender, contactNo, country, province, city, area, addressLine, latitude, longitude, serviceId, serviceRadiusKm."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete (DELETE)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/user/{{id}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user",
+								"{{id}}"
+							]
+						},
+						"description": "Controller action: Delete."
+					},
+					"response": []
+				},
+				{
+					"name": "UpdateRadius (PUT)",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/user/{{id}}/radius?meters={{meters}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"user",
+								"{{id}}",
+								"radius"
+							],
+							"query": [
+								{
+									"key": "meters",
+									"value": "{{meters}}"
+								}
+							]
+						},
+						"description": "Controller action: UpdateRadius. Query parameters: meters."
+					},
+					"response": []
+				}
+			]
+		}
+	],
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:5298",
+			"type": "string"
+		},
+		{
+			"key": "userId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "serviceRadiusKm",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "serviceId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "id",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "providerId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "residentIdQuery",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "serviceTypeQuery",
+			"value": "Milk",
+			"type": "string"
+		},
+		{
+			"key": "fromTimeQuery",
+			"value": "06:00",
+			"type": "string"
+		},
+		{
+			"key": "toTimeQuery",
+			"value": "07:00",
+			"type": "string"
+		},
+		{
+			"key": "latitude",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "longitude",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "country",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "province",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "city",
+			"value": "Islamabad",
+			"type": "string"
+		},
+		{
+			"key": "area",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "locationType",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "addressLine",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "currentUserId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "role",
+			"value": "RESIDENT",
+			"type": "string"
+		},
+		{
+			"key": "userRole",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "name",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "phone",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "address",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "locationNote",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "alternateType",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "status",
+			"value": "ACTIVE",
+			"type": "string"
+		},
+		{
+			"key": "radiusKm",
+			"value": "5",
+			"type": "string"
+		},
+		{
+			"key": "subscriptionId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "year",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "month",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "date",
+			"value": "2026-11-30",
+			"type": "string"
+		},
+		{
+			"key": "residentId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "visitStatus",
+			"value": "ARRIVED",
+			"type": "string"
+		},
+		{
+			"key": "visitDate",
+			"value": "2026-11-30",
+			"type": "string"
+		},
+		{
+			"key": "notes",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "etaMinutes",
+			"value": "10",
+			"type": "string"
+		},
+		{
+			"key": "note",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "isSkipped",
+			"value": "false",
+			"type": "string"
+		},
+		{
+			"key": "quantity",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "action",
+			"value": "PAUSE",
+			"type": "string"
+		},
+		{
+			"key": "counterQuantity",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "counterNotes",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "productId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "price",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "title",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "message",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "type",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "startDate",
+			"value": "2026-11-30",
+			"type": "string"
+		},
+		{
+			"key": "endDate",
+			"value": "2026-11-30",
+			"type": "string"
+		},
+		{
+			"key": "alternateId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "oosId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "billingMonth",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "amount",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "presentDays",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "dailyRate",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "method",
+			"value": "CASH",
+			"type": "string"
+		},
+		{
+			"key": "service",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "requestId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "startTime",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "endTime",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "days",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "label",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "userName",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "userEmail",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "userPassword",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "gender",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "contactNo",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "meters",
+			"value": "1",
+			"type": "string"
+		}
+	]
+}
