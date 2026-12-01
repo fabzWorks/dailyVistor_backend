@@ -1,5 +1,4 @@
 using fyp2.Data;
-using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
 
 namespace fyp2.Controllers
@@ -14,41 +13,6 @@ namespace fyp2.Controllers
         {
             db = context;
         }
-         // Endpoint: POST /api/testing
-        // (Ya agar [HttpPost("create-address")] likhein to: POST /api/testing/create-address)
-        [HttpPost("create-address")]
-        public async Task<IActionResult> Create([FromBody] CreateAddressRequest request)
-        {
-            try
-            {
-                var newAddress = new AddressEntity
-                {
-                    UserId = request.UserId,
-                    Latitude = request.Latitude,
-                    Longitude = request.Longitude,
-                    Country = request.Country,
-                    Province = request.Province,
-                    City = request.City,
-                    Area = request.Area,
-                    LocationType = request.LocationType ?? "Home",
-                    AddressLine = request.AddressLine
-                };
-
-                db.Addresses.Add(newAddress);
-                await db.SaveChangesAsync();
-
-                return Ok(new 
-                { 
-                    message = "Address created", 
-                    addressId = newAddress.AddressId 
-                });
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new { message = ex.Message });
-            }
-        }
-    }
 
         // 1. GET ALL - FROM + SELECT
         // GET: api/testing/all
@@ -61,8 +25,7 @@ namespace fyp2.Controllers
             ).ToList();
 
             return Ok(result);
-        }  
-
+        }
 
 
         // 2. GET BY ID - WHERE + FIRSTORDEFAULT
