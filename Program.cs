@@ -1,6 +1,9 @@
+
 using fyp2.Data;
-using Microsoft.OpenApi.Models;
+using fyp2.Models;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -10,51 +13,81 @@ builder.WebHost.UseUrls("http://0.0.0.0:5298");
 // 2. Controllers (camelCase JSON responses)
 builder.Services.AddControllers().AddJsonOptions(o =>
 {
-    o.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
-    o.JsonSerializerOptions.DictionaryKeyPolicy  = System.Text.Json.JsonNamingPolicy.CamelCase;
+    o.JsonSerializerOptions.PropertyNamingPolicy =
+        System.Text.Json.JsonNamingPolicy.CamelCase;
+
+    o.JsonSerializerOptions.DictionaryKeyPolicy =
+        System.Text.Json.JsonNamingPolicy.CamelCase;
 });
 
-// 3. CORS – allow any origin (iOS app / web frontend)
+// 3. CORS – existing frontend compatibility
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAll", policy =>
-        policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
+        policy.AllowAnyOrigin()
+              .AllowAnyMethod()
+              .AllowAnyHeader());
 });
 
 // 4. Swagger
 builder.Services.AddEndpointsApiExplorer();
+
 builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new OpenApiInfo
     {
-        Title       = "FYP2 Community Service API",
-        Version     = "v1",
+        Title = "FYP2 Community Service API",
+        Version = "v1",
         Description = "CRUD API for SmartEntry community app"
     });
 });
 
-// 5. EF Core – MySQL (AppDbContext is injected into every controller through its constructor)
-builder.Services.AddDbContext<AppDbContext>(o =>
-    o.UseMySql(
+// 5. EF Core – MySQL
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseMySql(
         builder.Configuration.GetConnectionString("DefaultConnection")!,
         new MySqlServerVersion(new Version(8, 0, 36))
-    ).LogTo(Console.WriteLine, LogLevel.Information));
+    ).LogTo(Console.WriteLine, LogLevel.Information)
+);
 
-// Build
+// 6. Password Hashing Service
+builder.Services.AddScoped<
+    IPasswordHasher<UserEntity>,
+    PasswordHasher<UserEntity>
+>();
+
+// Build application
 var app = builder.Build();
 
-// 6. Run DB column migrations on startup (safe to run many times; never crashes the app)
+// 7. Run existing database migrations
 var connFactory = new SqlConnectionFactory(builder.Configuration);
 await DbMigrator.RunAsync(connFactory);
 
-// 7. Pipeline
+// 8. HTTP Pipeline
 app.UseSwagger();
 app.UseSwaggerUI();
+
 app.UseCors("AllowAll");
 
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", time = DateTime.Now }));
-app.MapGet("/api/test", () => Results.Ok(new { message = "API is running" }));
-app.MapGet("/api/my/test", () => Results.Ok(new { message = "API is running" }));
+// 9. Health check endpoints
+app.MapGet("/api/health", () => Results.Ok(new
+{
+    status = "ok",
+    time = DateTime.Now
+}));
+
+app.MapGet("/api/test", () => Results.Ok(new
+{
+    message = "API is running"
+}));
+
+app.MapGet("/api/my/test", () => Results.Ok(new
+{
+    message = "API is running"
+}));
+
+// 10. Map controllers
 app.MapControllers();
 
+// Run application
 app.Run();
