@@ -19,20 +19,41 @@ namespace fyp2.Controllers
             db = context;
         }
 
+        private IQueryable<NotificationEntity> UserAlerts(int userId)
+        {
+            // Incoming requests have their own cards. Hide legacy copies of those cards.
+            return db.Notifications.Where(n => n.UserId == userId &&
+                !(n.Type == "ALTERNATE" && n.Title == "Alternate invitation") &&
+                !(n.Type == "COVERAGE" && n.Title == "Coverage request received") &&
+                !(n.Type == "REQUEST" && n.Title == "New Service Request"));
+        }
+
+        private static string DisplayTitle(string type, string title)
+        {
+            // Older service-request alerts stored an emoji suffix, sometimes misencoded.
+            return (type, title) switch
+            {
+                ("REQUEST", "Service Request Accepted! \U0001F389" or "Service Request Accepted! \u00F0\u0178\u017D\u2030")
+                    => "Service Request Accepted!",
+                ("REQUEST", "Service Request Rejected \u274C" or "Service Request Rejected \u00E2\u009D\u0152")
+                    => "Service Request Rejected",
+                _ => title
+            };
+        }
+
         // GET /notifications/user/1   -> user ke saare alerts, naye sab se pehle
         [HttpGet("user/{userId}")]
         public IActionResult GetByUser(int userId)
         {
             try
             {
-                var notifications = db.Notifications
-                    .Where(n => n.UserId == userId)
+                var notifications = UserAlerts(userId)
                     .OrderByDescending(n => n.NotificationId)
                     .Select(n => new
                     {
                         n.NotificationId,
                         n.UserId,
-                        n.Title,
+                        Title = DisplayTitle(n.Type, n.Title),
                         n.Message,
                         n.Type,
                         n.IsRead,
@@ -53,7 +74,7 @@ public IActionResult UnreadCount(int userId)
 {
     try
     {
-        int count = db.Notifications.Count(n => n.UserId == userId && !n.IsRead);
+        int count = UserAlerts(userId).Count(n => !n.IsRead);
 
         return Ok(new { userId, unreadCount = count });
     }
@@ -69,8 +90,8 @@ public IActionResult ReadAll(int userId)
 {
     try
     {
-        var unread = db.Notifications
-            .Where(n => n.UserId == userId && !n.IsRead)
+        var unread = UserAlerts(userId)
+            .Where(n => !n.IsRead)
             .ToList();
 
         foreach (var n in unread)

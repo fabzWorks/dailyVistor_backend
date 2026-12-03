@@ -1,6 +1,7 @@
 ﻿using fyp2.Data;
 using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace fyp2.Controllers
 {
@@ -27,11 +28,18 @@ namespace fyp2.Controllers
             {
                 var list = db.Alternates
                     .Where(a => a.UserId == userId)
+                    // An accepted invitation with only one linked row was removed by an older client.
+                    .Where(a => a.LinkedUserId == null ||
+                        db.Alternates.Any(other => other.UserId == a.LinkedUserId && other.LinkedUserId == a.UserId) ||
+                        !db.AlternateInvitations.Any(i => i.Status == "ACCEPTED" &&
+                            ((i.RequesterId == a.UserId && i.InviteeId == a.LinkedUserId) ||
+                             (i.InviteeId == a.UserId && i.RequesterId == a.LinkedUserId))))
                     .OrderByDescending(a => a.AlternateId)
                     .Select(a => new
                     {
                         a.AlternateId,
                         a.UserId,
+                        a.LinkedUserId,
                         a.UserRole,
                         a.Name,
                         a.Phone,
@@ -93,14 +101,26 @@ namespace fyp2.Controllers
         {
             try
             {
-                var alternate = db.Alternates
-                    .Where(a => a.AlternateId == id && a.UserId == userId)
-                    .FirstOrDefault();
+                var ownedAlternate = db.Alternates.Where(a => a.AlternateId == id && a.UserId == userId);
+                var alternate = ownedAlternate.AsNoTracking().FirstOrDefault();
 
-                if (alternate != null)
+                if (alternate?.LinkedUserId is int otherUserId)
                 {
-                    db.Alternates.Remove(alternate);
-                    db.SaveChanges();
+                    using var transaction = db.Database.BeginTransaction();
+                    Helpers.LockAlternatePair(db, userId, otherUserId);
+                    if (ownedAlternate.Any(a => a.LinkedUserId == otherUserId))
+                    {
+                        Helpers.AlternateInvitationsForPair(db, userId, otherUserId)
+                            .Where(i => i.Status == "ACCEPTED" || i.Status == "PENDING")
+                            .ExecuteUpdate(set => set.SetProperty(i => i.Status, "CANCELLED")
+                                                     .SetProperty(i => i.RespondedAt, DateTime.Now));
+                        Helpers.LinkedAlternatesForPair(db, userId, otherUserId).ExecuteDelete();
+                    }
+                    transaction.Commit();
+                }
+                else if (alternate != null)
+                {
+                    ownedAlternate.Where(a => a.LinkedUserId == null).ExecuteDelete();
                 }
 
                 return Ok(new { message = "Alternate removed successfully!" });

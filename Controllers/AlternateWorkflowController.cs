@@ -1,6 +1,7 @@
 ﻿using fyp2.Data;
 using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace fyp2.Controllers
 {
@@ -59,7 +60,7 @@ namespace fyp2.Controllers
                     .ToList();
 
                 var addresses = Helpers.LatestAddresses(db, residents.Select(r => r.UserId).ToList());
-                var invitations = db.AlternateInvitations.Where(i => i.RequesterId == userId).ToList();
+                var invitations = Helpers.CurrentAlternateInvitations(db).Where(i => i.RequesterId == userId).ToList();
 
                 var list = new List<NearbyResident>();
 
@@ -121,15 +122,8 @@ namespace fyp2.Controllers
             try
             {
                 // 1. Dono registered hon aur dono ka role ek jaisa ho
-                var users = db.Users
-                    .Where(u => u.UserId == request.RequesterId || u.UserId == request.InviteeId)
-                    .Select(u => new
-                    {
-                        u.UserId,
-                        u.UserName,
-                        u.Role
-                    })
-                    .ToList();
+                using var transaction = db.Database.BeginTransaction();
+                var users = Helpers.LockAlternatePair(db, request.RequesterId, request.InviteeId);
 
                 var roles = users.Select(u => u.Role).Distinct().ToList();
 
@@ -150,35 +144,47 @@ namespace fyp2.Controllers
                 }
 
                 // 3. Invitation banao. Pehle se ho aur REJECTED thi to dobara PENDING
-                var invitation = db.AlternateInvitations
-                    .Where(i => i.RequesterId == request.RequesterId && i.InviteeId == request.InviteeId)
-                    .FirstOrDefault();
+                var pairInvitations = Helpers.AlternateInvitationsForPair(db, request.RequesterId, request.InviteeId);
+                var pair = pairInvitations.ToList();
+                var acceptedIds = pair.Where(i => i.Status == "ACCEPTED").Select(i => i.InvitationId).ToArray();
+                if (acceptedIds.Length > 0 &&
+                    Helpers.CurrentAlternateInvitations(db).Any(i => acceptedIds.Contains(i.InvitationId)))
+                    return Conflict(new { message = "You are already connected." });
 
-                if (invitation == null)
+                var pending = pair.FirstOrDefault(i => i.Status == "PENDING");
+                if (pending != null)
                 {
-                    invitation = new AlternateInvitationEntity
-                    {
-                        RequesterId = request.RequesterId,
-                        InviteeId = request.InviteeId,
-                        Status = "PENDING"
-                    };
-                    db.AlternateInvitations.Add(invitation);
+                    if (pending.RequesterId != request.RequesterId)
+                        return Conflict(new { message = "This person already sent you a request. Open Notifications to respond." });
+                    return Ok(new { invitationId = pending.InvitationId, status = pending.Status });
                 }
-                else
+
+                var invitation = pair.FirstOrDefault(i => i.RequesterId == request.RequesterId);
+                if (acceptedIds.Length > 0)
                 {
-                    if (invitation.Status == "REJECTED")
+                    // Older removals could leave one side of the connection behind.
+                    Helpers.LinkedAlternatesForPair(db, request.RequesterId, request.InviteeId).ExecuteDelete();
+                    foreach (var oldInvitation in pair.Where(i => i.Status == "ACCEPTED" && i != invitation))
                     {
-                        invitation.Status = "PENDING";
+                        oldInvitation.Status = "CANCELLED";
+                        oldInvitation.RespondedAt = DateTime.Now;
                     }
-                    invitation.CreatedAt = DateTime.Now;
                 }
-
-                // 4. Jisko bulaya usay notification
-                var requester = users.First(u => u.UserId == request.RequesterId);
-                Helpers.AddNotification(db, request.InviteeId, "Alternate invitation",
-                    requester.UserName + " wants you to be their trusted alternate.", "ALTERNATE");
+                if (invitation != null)
+                {
+                    db.AlternateInvitations.Remove(invitation);
+                    db.SaveChanges();
+                }
+                invitation = new AlternateInvitationEntity
+                {
+                    RequesterId = request.RequesterId,
+                    InviteeId = request.InviteeId,
+                    Status = "PENDING"
+                };
+                db.AlternateInvitations.Add(invitation);
 
                 db.SaveChanges();
+                transaction.Commit();
 
                 return Ok(new { invitationId = invitation.InvitationId, status = "PENDING" });
             }
@@ -197,8 +203,9 @@ namespace fyp2.Controllers
             try
             {
                 // AlternateInvitation + User (bhejne wale ka naam/phone)
-                var list = (from i in db.AlternateInvitations
+                var list = (from i in Helpers.CurrentAlternateInvitations(db)
                             join u in db.Users on i.RequesterId equals u.UserId
+                            join recipient in db.Users on i.InviteeId equals recipient.UserId
                             where i.InviteeId == userId || i.RequesterId == userId
                             orderby i.CreatedAt descending
                             select new
@@ -209,10 +216,30 @@ namespace fyp2.Controllers
                                 Status = i.Status,
                                 CreatedAt = i.CreatedAt,
                                 RequesterName = u.UserName,
-                                RequesterPhone = u.ContactNo
+                                RequesterPhone = u.ContactNo,
+                                InviteeName = recipient.UserName,
+                                i.RespondedAt
                             }).ToList();
 
-                return Ok(list);
+                var requesterIds = list
+                    .Where(i => i.InviteeId == userId && i.Status == "PENDING")
+                    .Select(i => i.RequesterId).Distinct().ToList();
+                var locations = Helpers.LatestAddresses(db, requesterIds);
+
+                return Ok(list.Select(i =>
+                {
+                    var address = i.InviteeId == userId && i.Status == "PENDING"
+                        ? locations.GetValueOrDefault(i.RequesterId)
+                        : null;
+                    var locality = string.Join(", ", new[] { address?.Area, address?.City }
+                        .Where(part => !string.IsNullOrWhiteSpace(part)).Distinct(StringComparer.OrdinalIgnoreCase));
+                    return new
+                    {
+                        i.InvitationId, i.RequesterId, i.InviteeId, i.Status, i.CreatedAt, i.RespondedAt,
+                        i.RequesterName, i.RequesterPhone, i.InviteeName,
+                        RequesterLocation = string.IsNullOrEmpty(locality) ? null : locality
+                    };
+                }).ToList());
             }
             catch (Exception ex)
             {
@@ -234,9 +261,10 @@ namespace fyp2.Controllers
 
             try
             {
-                // Invitation usi ki honi chahiye jisko bheji gayi
+                using var transaction = db.Database.BeginTransaction();
                 var invitation = db.AlternateInvitations
                     .Where(i => i.InvitationId == id && i.InviteeId == request.UserId)
+                    .AsNoTracking()
                     .FirstOrDefault();
 
                 if (invitation == null)
@@ -244,17 +272,22 @@ namespace fyp2.Controllers
                     return NotFound(new { message = "Invitation not found." });
                 }
 
-                if (invitation.Status != "PENDING")
+                Helpers.LockAlternatePair(db, invitation.RequesterId, invitation.InviteeId);
+                var updated = db.AlternateInvitations.Where(i => i.InvitationId == id && i.Status == "PENDING")
+                    .ExecuteUpdate(set => set.SetProperty(i => i.Status, request.Status)
+                                             .SetProperty(i => i.RespondedAt, DateTime.Now));
+                if (updated == 0)
                 {
-                    return BadRequest(new { message = "This invitation has already been answered." });
+                    return Conflict(new { message = "This invitation is no longer pending." });
                 }
-
-                invitation.Status = request.Status;
-                invitation.RespondedAt = DateTime.Now;
 
                 // Qabool ho gayi: dono ek doosre ki "alternates" list mein aa jate hain
                 if (request.Status == "ACCEPTED")
                 {
+                    db.AlternateInvitations.Where(i => i.RequesterId == invitation.InviteeId &&
+                        i.InviteeId == invitation.RequesterId && i.Status == "PENDING")
+                        .ExecuteUpdate(set => set.SetProperty(i => i.Status, "CANCELLED")
+                                                 .SetProperty(i => i.RespondedAt, DateTime.Now));
                     AddAlternateIfMissing(db, invitation.RequesterId, invitation.InviteeId);
                     AddAlternateIfMissing(db, invitation.InviteeId, invitation.RequesterId);
                 }
@@ -269,6 +302,7 @@ namespace fyp2.Controllers
                     inviteeName + " " + request.Status.ToLower() + " your alternate invitation.", "ALTERNATE");
 
                 db.SaveChanges();   // sab kuch ek saath save (ya kuch bhi nahi)
+                transaction.Commit();
 
                 string message = request.Status == "ACCEPTED"
                     ? "Invitation accepted. Both users are now alternates."
@@ -280,6 +314,18 @@ namespace fyp2.Controllers
             {
                 return StatusCode(500, ex.Message);
             }
+        }
+
+        [HttpPut("invitations/{id:int}/cancel")]
+        public IActionResult Cancel(int id, int userId)
+        {
+            var invitation = db.AlternateInvitations.Where(i => i.InvitationId == id && i.RequesterId == userId);
+            var updated = invitation.Where(i => i.Status == "PENDING")
+                .ExecuteUpdate(set => set.SetProperty(i => i.Status, "CANCELLED")
+                                         .SetProperty(i => i.RespondedAt, DateTime.Now));
+            if (updated > 0) return Ok(new { status = "CANCELLED" });
+            if (!invitation.Any()) return NotFound(new { message = "Invitation not found." });
+            return Conflict(new { message = "This invitation is no longer pending." });
         }
 
         // ------------------------------------------------------------------------------------
@@ -304,10 +350,13 @@ namespace fyp2.Controllers
 
             string phone = other.ContactNo ?? "";
 
-            bool alreadyThere = db.Alternates.Any(a => a.UserId == ownerId && a.Name == other.UserName && a.Phone == phone);
-
-            if (alreadyThere)
+            var existing = db.Alternates.Where(a => a.UserId == ownerId &&
+                (a.LinkedUserId == otherId || (a.LinkedUserId == null && a.Name == other.UserName && a.Phone == phone)))
+                .OrderByDescending(a => a.LinkedUserId != null).FirstOrDefault();
+            if (existing != null)
             {
+                existing.LinkedUserId = otherId;
+                existing.Status = "ACTIVE";
                 return;
             }
 
@@ -331,6 +380,7 @@ namespace fyp2.Controllers
             db.Alternates.Add(new AlternateEntity
             {
                 UserId = ownerId,
+                LinkedUserId = otherId,
                 UserRole = other.Role,
                 Name = other.UserName,
                 Phone = phone,

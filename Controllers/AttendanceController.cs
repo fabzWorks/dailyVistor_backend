@@ -18,6 +18,71 @@ namespace fyp2.Controllers
             db = context;
         }
 
+        [HttpGet("subscription/{subscriptionId:int}/calendar")]
+        public IActionResult GetAttendanceCalendar(int subscriptionId, int year, int month)
+        {
+            if (year < 1 || year > 9998 || month < 1 || month > 12)
+            {
+                return BadRequest(new { message = "A valid year and month are required." });
+            }
+
+            var subscription = (from s in db.Subscriptions
+                                join p in db.ServiceProviders on s.ProviderId equals p.ProviderId
+                                where s.SubscriptionId == subscriptionId
+                                select new { s.StartDate, s.Schedule, s.GroupsJson, s.VisitEndTime, ProviderUserId = p.UserId })
+                .FirstOrDefault();
+            if (subscription == null) return NotFound();
+
+            var monthStart = new DateTime(year, month, 1);
+            var monthEnd = monthStart.AddMonths(1);
+            var now = DateTime.Now;
+            var records = db.Attendances
+                .Where(a => a.SubscriptionId == subscriptionId && a.AttendanceDate >= monthStart && a.AttendanceDate < monthEnd)
+                .Select(a => new { a.AttendanceDate, a.Status, a.VisitStatus, a.IsSkipped })
+                .ToDictionary(a => a.AttendanceDate.Date);
+            var providerPeriods = db.OutOfStations
+                .Where(o => o.UserId == subscription.ProviderUserId && o.UserRole == "PROVIDER" &&
+                            o.Status != "CANCELLED" && o.StartDate < monthEnd && o.EndDate >= monthStart)
+                .Select(o => new { o.StartDate, o.EndDate })
+                .ToList();
+            var decisionDates = (from d in db.OutOfStationDecisions
+                                join o in db.OutOfStations on d.OosId equals o.OosId
+                                where d.SubscriptionId == subscriptionId && o.Status != "CANCELLED" &&
+                                      d.ServiceDate >= monthStart && d.ServiceDate < monthEnd
+                                select d.ServiceDate).ToHashSet();
+            var groups = ScheduleLogic.GroupsFromJson(subscription.GroupsJson);
+            var calendar = new List<object>();
+
+            for (var date = monthStart; date < monthEnd && date <= now.Date; date = date.AddDays(1))
+            {
+                records.TryGetValue(date, out var record);
+                string? status = null;
+                if (record?.VisitStatus is "COMPLETED" or "APPROVED" || record?.Status is "PRESENT" or "LATE")
+                {
+                    status = "PRESENT";
+                }
+                else if (record?.IsSkipped == true || record?.Status == "ABSENT")
+                {
+                    status = "ABSENT";
+                }
+                else if ((subscription.StartDate == null || date >= subscription.StartDate.Value.Date) &&
+                         ScheduleLogic.DayMatches(subscription.Schedule, date.DayOfWeek.ToString()) &&
+                         (decisionDates.Contains(date) || providerPeriods.Any(o => date >= o.StartDate.Date && date <= o.EndDate.Date)))
+                {
+                    var day = date.ToString("ddd", CultureInfo.InvariantCulture);
+                    var endTime = groups.FirstOrDefault(g => g.Days.Contains(day))?.To ?? subscription.VisitEndTime;
+                    if (date < now.Date || (ScheduleLogic.TryParseTime(endTime, out var end) && now.TimeOfDay > end))
+                    {
+                        status = "ABSENT";
+                    }
+                }
+
+                if (status != null) calendar.Add(new { AttendanceDate = date, Status = status });
+            }
+
+            return Ok(calendar);
+        }
+
         // GET /attendance/subscription/1?year=2026&month=11   -> calendar ke records
         [HttpGet("subscription/{subscriptionId}")]
         public IActionResult GetBySubscription(int subscriptionId, int? year = null, int? month = null)
@@ -119,12 +184,28 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
             try
             {
                 DateTime today = date?.Date ?? DateTime.Today;
+                var providerDecisionsForDate = from d in db.OutOfStationDecisions
+                                               join o in db.OutOfStations on d.OosId equals o.OosId
+                                               where d.ServiceDate == today && o.UserRole == "PROVIDER" && o.Status != "CANCELLED" &&
+                                                     (d.Action == "SKIP" || d.CoverageStatus == "ACCEPTED")
+                                               select d;
+                var providerDecisions = providerDecisionsForDate.Where(d => !providerDecisionsForDate.Any(other =>
+                    other.SubscriptionId == d.SubscriptionId && other.DecisionId > d.DecisionId));
+                var routedJobs = from d in providerDecisions
+                                 join p in db.ServiceProviders on d.RecipientUserId equals (int?)p.UserId
+                                 where d.Action == "ALTERNATE" && p.ProviderId == providerId
+                                 select d.SubscriptionId;
+                var handledByDecision = providerDecisions
+                    .Where(d => d.Action == "SKIP" || d.RecipientUserId != null)
+                    .Select(d => d.SubscriptionId);
 
                 // Subscription + resident (User) + Service ko jodo (SQL ka JOIN)
                 var rows = (from s in db.Subscriptions
                             join u in db.Users on s.ResidentId equals u.UserId
                             join srv in db.Services on s.ServiceId equals srv.ServiceId
-                            where s.ProviderId == providerId && s.Status == "ACTIVE"
+                            where s.Status == "ACTIVE" &&
+                                  ((s.ProviderId == providerId && !handledByDecision.Contains(s.SubscriptionId)) ||
+                                   routedJobs.Contains(s.SubscriptionId))
                             orderby s.VisitTime
                             select new
                             {
@@ -155,7 +236,17 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                         a.ResidentNote
                     })
                     .ToList();
-                var addresses = Helpers.LatestAddresses(db, rows.Select(r => r.ResidentId).Distinct().ToList());
+                var neighbourAssignments = (from d in db.OutOfStationDecisions
+                                            join o in db.OutOfStations on d.OosId equals o.OosId
+                                            join recipient in db.Users on d.RecipientUserId equals (int?)recipient.UserId
+                                            where d.ServiceDate == today && o.UserRole == "RESIDENT" && o.Status != "CANCELLED" &&
+                                                  d.CoverageStatus == "ACCEPTED" && subIds.Contains(d.SubscriptionId)
+                                            orderby d.DecisionId descending
+                                            select new { d.SubscriptionId, recipient.UserId, Name = recipient.UserName, Phone = recipient.ContactNo }).ToList()
+                    .GroupBy(d => d.SubscriptionId).ToDictionary(g => g.Key, g => g.First());
+                var addresses = Helpers.LatestAddresses(db, rows.Select(r => r.ResidentId)
+                    .Concat(neighbourAssignments.Values.Select(a => a.UserId))
+                    .Distinct().ToList());
 
                 var result = new List<Dictionary<string, object?>>();
 
@@ -164,13 +255,16 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                     var s = r;
                     var att = attendance.FirstOrDefault(a => a.SubscriptionId == s.SubscriptionId);
                     addresses.TryGetValue(s.ResidentId, out var address);
+                    neighbourAssignments.TryGetValue(s.SubscriptionId, out var neighbour);
+                    if (neighbour != null)
+                        addresses.TryGetValue(neighbour.UserId, out address);
 
                     var row = new Dictionary<string, object?>
                     {
                         ["SubscriptionId"] = s.SubscriptionId,
                         ["ResidentId"] = s.ResidentId,
-                        ["ResidentName"] = r.ResidentName,
-                        ["ResidentContact"] = r.ResidentContact,
+                        ["ResidentName"] = neighbour?.Name ?? r.ResidentName,
+                        ["ResidentContact"] = neighbour?.Phone ?? r.ResidentContact,
                         ["ServiceName"] = r.ServiceName,
                         ["ProductDetails"] = s.ProductDetails,
                         ["VisitTime"] = s.VisitTime,

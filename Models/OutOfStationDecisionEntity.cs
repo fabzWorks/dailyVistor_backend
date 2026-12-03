@@ -25,6 +25,15 @@ namespace fyp2.Models
         [Column("alternate_id")]
         public int? AlternateId { get; set; }
 
+        [Column("coverage_status")]
+        public string? CoverageStatus { get; set; }
+
+        [Column("recipient_user_id")]
+        public int? RecipientUserId { get; set; }
+
+        [Column("responded_at")]
+        public DateTime? RespondedAt { get; set; }
+
         [Column("notes")]
         public string? Notes { get; set; }
 

@@ -1,5 +1,4 @@
-﻿using System.Globalization;
-using System.Text.Json;
+﻿using System.Text.Json;
 using fyp2.Data;
 using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -51,7 +50,6 @@ namespace fyp2.Controllers
                                 where sp.ProviderId == providerId
                                 select new
                                 {
-                                    ProviderUserId = sp.UserId,
                                     ServiceId = sp.ServiceId,
                                     ServiceName = s.ServiceName
                                 }).FirstOrDefault();
@@ -127,7 +125,7 @@ namespace fyp2.Controllers
                 }
 
                 // 5. Start date
-                DateTime startDate = ReadStartDate(ReadString(body, "startDate"));
+                DateTime startDate = ScheduleLogic.ReadStartDate(ReadString(body, "startDate"));
 
                 var allDays = ScheduleLogic.AllDays(groups);
                 string daysString = string.Join(",", allDays.Select(ScheduleLogic.FullDayName));
@@ -152,34 +150,8 @@ namespace fyp2.Controllers
 
                 int requestId = request.RequestId;
 
-                // 6. Provider ko batao (fail ho to request phir bhi ban chuki hai)
-                try
-                {
-                    string resName = db.Users
-                        .Where(u => u.UserId == residentId)
-                        .Select(u => u.UserName)
-                        .FirstOrDefault() ?? "Resident";
-
-                    string summary = string.Join(" | ", groups.Select(g =>
-                        $"{string.Join(",", g.Days)} {g.From.Substring(0, 5)}-{g.To.Substring(0, 5)}" +
-                        (g.Items.Count > 0 ? $" ({string.Join(", ", g.Items.Select(i => $"{i.ProductName} x{i.Quantity:0.##}"))})" : "")));
-
-                    if (summary.Length > 300)
-                    {
-                        summary = summary.Substring(0, 297) + "...";
-                    }
-
-                    Helpers.AddNotification(db, provider.ProviderUserId, "New Service Request",
-                        $"{resName} requested {serviceName}: {summary}", "REQUEST");
-                    db.SaveChanges();
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine("[Notification] provider notification failed: " + ex.Message);
-                }
-
                 var prices = Helpers.PriceMap(db, providerId);
-                var (monthly, _, _) = ScheduleLogic.Estimate(groups, prices);
+                var (monthly, _, _) = ScheduleLogic.Estimate(groups, prices, startDate);
 
                 return StatusCode(201, new
                 {
@@ -344,7 +316,7 @@ namespace fyp2.Controllers
                 // Daily rate = provider ki apni price list x resident ne jo mangwaya
                 // (price na ho to rate 0 rehta hai, app "price not set" dikhati hai)
                 var prices = Helpers.PriceMap(db, providerId);
-                var (monthly, dailyRate, _) = ScheduleLogic.Estimate(groups, prices);
+                var (monthly, dailyRate, _) = ScheduleLogic.Estimate(groups, prices, req.StartDate);
 
                 var allDays = ScheduleLogic.AllDays(groups);
                 var (outerFrom, outerTo) = ScheduleLogic.OuterWindow(groups);
@@ -368,9 +340,22 @@ namespace fyp2.Controllers
                 };
                 db.Subscriptions.Add(subscription);
 
+                var address = req.AddressId is int addressId
+                    ? db.Addresses.FirstOrDefault(a => a.AddressId == addressId && a.UserId == req.ResidentId)
+                    : Helpers.LatestAddress(db, req.ResidentId);
+                var message = $"{info.ProviderName} accepted your {info.ServiceName} request. Visit time: {ScheduleLogic.ToHms(outerFrom).Substring(0, 5)} - {ScheduleLogic.ToHms(outerTo).Substring(0, 5)}. Service is now active!";
+                var deliveryAddress = Helpers.JoinAddress(address);
+                if (!string.IsNullOrWhiteSpace(deliveryAddress))
+                {
+                    var addressLine = "\nAddress: " + deliveryAddress;
+                    var remaining = 500 - message.Length;
+                    if (remaining > "\nAddress: ".Length)
+                        message += addressLine[..Math.Min(remaining, addressLine.Length)];
+                }
+
                 Helpers.AddNotification(db, req.ResidentId,
-                    "Service Request Accepted! ðŸŽ‰",
-                    $"{info.ProviderName} accepted your {info.ServiceName} request. Visit time: {ScheduleLogic.ToHms(outerFrom).Substring(0, 5)} - {ScheduleLogic.ToHms(outerTo).Substring(0, 5)}. Service is now active!",
+                    "Service Request Accepted!",
+                    message,
                     "REQUEST");
 
                 // Request ka status, subscription aur notification ek saath save hote hain
@@ -414,7 +399,7 @@ namespace fyp2.Controllers
 
                 // Resident ko batao
                 Helpers.AddNotification(db, req.ResidentId,
-                    "Service Request Rejected âŒ",
+                    "Service Request Rejected",
                     $"{info.ProviderName} rejected your {info.ServiceName} request. You can search and send the request to another service provider.",
                     "REQUEST");
 
@@ -520,28 +505,6 @@ namespace fyp2.Controllers
             }
 
             return null;
-        }
-
-        // "2026-12-01" (ya koi bhi tareekh wala text) -> DateTime. Samajh na aaye to aaj ki tareekh.
-        private static DateTime ReadStartDate(string rawDate)
-        {
-            if (string.IsNullOrWhiteSpace(rawDate))
-            {
-                return DateTime.Today;
-            }
-
-            if (DateTime.TryParse(rawDate, out DateTime parsed))
-            {
-                return parsed.Date;
-            }
-
-            if (rawDate.Length >= 10 &&
-                DateTime.TryParseExact(rawDate.Substring(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime first10))
-            {
-                return first10;
-            }
-
-            return DateTime.Today;
         }
 
         // JSON body se value padhna (naam ka capital / small hona farq nahi karta)

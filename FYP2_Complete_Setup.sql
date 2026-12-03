@@ -295,3 +295,59 @@ INSERT INTO ProviderPrice (provider_id,product_id,price) VALUES
 
 -- Verify
 SELECT 'Tables created:' AS info, COUNT(*) AS total FROM information_schema.tables WHERE table_schema='FYP2';
+ -- .................................................................................
+ USE FYP2;
+
+ALTER TABLE AlternateInvitation MODIFY status
+    ENUM('PENDING','ACCEPTED','REJECTED','CANCELLED') NOT NULL DEFAULT 'PENDING';
+
+ALTER TABLE Alternate
+    ADD COLUMN linked_user_id INT NULL,
+    ADD CONSTRAINT fk_alternate_linked_user FOREIGN KEY (linked_user_id)
+        REFERENCES `User`(user_id) ON DELETE SET NULL;
+
+-- Link existing invite-based alternates where the profile identifies one accepted user.
+UPDATE Alternate a
+JOIN (
+    SELECT existing.alternate_id, MIN(u.user_id) AS linked_user_id
+    FROM Alternate existing
+    JOIN (
+        SELECT requester_id AS owner_id, invitee_id AS other_id FROM AlternateInvitation WHERE status = 'ACCEPTED'
+        UNION
+        SELECT invitee_id, requester_id FROM AlternateInvitation WHERE status = 'ACCEPTED'
+    ) pair ON pair.owner_id = existing.user_id
+    JOIN `User` u ON u.user_id = pair.other_id
+        AND u.user_name = existing.name AND COALESCE(u.contact_no, '') = existing.phone
+    GROUP BY existing.alternate_id
+    HAVING COUNT(*) = 1
+) matched ON matched.alternate_id = a.alternate_id
+SET a.linked_user_id = matched.linked_user_id
+WHERE a.linked_user_id IS NULL;
+ -- ......................................................................................
+ 
+ USE FYP2;
+
+-- Run after FYP2_Alternate_Invitation_Status_Migration.sql.
+ALTER TABLE OutOfStationDecision
+    ADD COLUMN coverage_status ENUM('PENDING','ACCEPTED','REJECTED','CANCELLED') NULL,
+    ADD COLUMN recipient_user_id INT NULL,
+    ADD COLUMN responded_at DATETIME NULL,
+    ADD INDEX ix_coverage_recipient (recipient_user_id, coverage_status, service_date),
+    ADD CONSTRAINT fk_coverage_recipient FOREIGN KEY (recipient_user_id)
+        REFERENCES `User`(user_id) ON DELETE SET NULL;
+
+-- Preserve previously active linked assignments.
+SET SQL_SAFE_UPDATES = 0;
+UPDATE OutOfStationDecision d
+JOIN Alternate a ON a.alternate_id = d.alternate_id
+SET d.coverage_status = 'ACCEPTED', d.recipient_user_id = a.linked_user_id
+WHERE d.action = 'ALTERNATE' AND a.linked_user_id IS NOT NULL;
+-- ........................................................................................
+ 
+
+ 
+USE FYP2;
+ select * from User;
+
+
+ 

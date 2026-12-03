@@ -6,6 +6,7 @@
 //    ScheduleLogic -> ScheduleLogic     RequestGroup -> RequestGroup
 //    RequestItem   -> MyRequestItem       ShiftWindow  -> ShiftWindow      PriceLine -> PriceLine
 // =============================================================================================
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -60,7 +61,6 @@ namespace fyp2.Controllers
     public static class ScheduleLogic
     {
         public const int MaxResidentsPerHour = 6;
-        public const decimal WeeksPerMonth = 4.3m;
         public static readonly string[] Week = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
         private static readonly string[] FullWeek = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
 
@@ -359,35 +359,58 @@ namespace fyp2.Controllers
         }
 
         // ------------------------------------------------------------------ price
-        /// <summary>Monthly estimate + the average amount per service day (used as the subscription's daily rate).</summary>
-        public static (decimal monthly, decimal dailyRate, List<PriceLine> lines) Estimate(
-            IEnumerable<RequestGroup> groups, IDictionary<string, decimal> priceByProduct)
+        public static DateTime ReadStartDate(string? rawDate)
         {
+            if (DateTime.TryParse(rawDate, out DateTime parsed))
+            {
+                return parsed.Date;
+            }
+
+            if (rawDate is { Length: >= 10 } &&
+                DateTime.TryParseExact(rawDate[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime firstDay))
+            {
+                return firstDay;
+            }
+
+            return DateTime.Today;
+        }
+
+        /// <summary>Estimate scheduled deliveries from the start date through the end of its calendar month.</summary>
+        public static (decimal monthly, decimal dailyRate, List<PriceLine> lines) Estimate(
+            IEnumerable<RequestGroup> groups, IDictionary<string, decimal> priceByProduct, DateTime startDate)
+        {
+            int remainingDays = DateTime.DaysInMonth(startDate.Year, startDate.Month) - startDate.Day + 1;
+            var calendarDays = Enumerable.Range(0, remainingDays)
+                .Select(offset => startDate.AddDays(offset).ToString("ddd", CultureInfo.InvariantCulture))
+                .ToArray();
             var lines = new List<PriceLine>();
             decimal weekly = 0;
+            decimal monthly = 0;
             var serviceDays = new HashSet<string>();
 
             foreach (var g in groups)
             {
                 foreach (var d in g.Days) serviceDays.Add(d);
+                int deliveriesThisMonth = calendarDays.Count(day => g.Days.Contains(day));
                 foreach (var item in g.Items)
                 {
                     priceByProduct.TryGetValue(NormalizeProduct(item.ProductName), out decimal unit);
-                    decimal perWeek = item.Quantity * unit * g.Days.Count;
-                    weekly += perWeek;
+                    decimal perDelivery = item.Quantity * unit;
+                    weekly += perDelivery * g.Days.Count;
+                    decimal monthlyAmount = perDelivery * deliveriesThisMonth;
+                    monthly += monthlyAmount;
                     lines.Add(new PriceLine
                     {
                         ProductName = item.ProductName,
                         Quantity = item.Quantity,
                         UnitPrice = unit,
                         DeliveriesPerWeek = g.Days.Count,
-                        MonthlyAmount = Math.Round(perWeek * WeeksPerMonth, 0),
+                        MonthlyAmount = Math.Round(monthlyAmount, 2),
                     });
                 }
             }
-            decimal monthly = Math.Round(weekly * WeeksPerMonth, 0);
             decimal daily = serviceDays.Count > 0 ? Math.Round(weekly / serviceDays.Count, 2) : 0;
-            return (monthly, daily, lines);
+            return (Math.Round(monthly, 2), daily, lines);
         }
 
         /// <summary>"Cow Milk 1, Cheese 0.25" - short text stored in Subscription.product_details.</summary>

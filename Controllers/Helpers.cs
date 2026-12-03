@@ -1,11 +1,32 @@
 ﻿using fyp2.Data;
 using fyp2.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace fyp2.Controllers
 {
     // Chhote kaam jo kai controllers mein chahiye hote hain, ek hi jagah (baar baar likhna nahi padta).
     public static class Helpers
     {
+        public static List<UserEntity> LockAlternatePair(AppDbContext db, int firstUserId, int secondUserId) =>
+            db.Users.FromSqlInterpolated($@"
+                SELECT * FROM `User` WHERE user_id IN ({firstUserId}, {secondUserId})
+                ORDER BY user_id FOR UPDATE").AsNoTracking().ToList();
+
+        public static IQueryable<AlternateInvitationEntity> AlternateInvitationsForPair(AppDbContext db, int firstUserId, int secondUserId) =>
+            db.AlternateInvitations.Where(i =>
+                (i.RequesterId == firstUserId && i.InviteeId == secondUserId) ||
+                (i.RequesterId == secondUserId && i.InviteeId == firstUserId));
+
+        public static IQueryable<AlternateEntity> LinkedAlternatesForPair(AppDbContext db, int firstUserId, int secondUserId) =>
+            db.Alternates.Where(a =>
+                (a.UserId == firstUserId && a.LinkedUserId == secondUserId) ||
+                (a.UserId == secondUserId && a.LinkedUserId == firstUserId));
+
+        public static IQueryable<AlternateInvitationEntity> CurrentAlternateInvitations(AppDbContext db) =>
+            db.AlternateInvitations.Where(i => i.Status != "ACCEPTED" ||
+                (db.Alternates.Any(a => a.UserId == i.RequesterId && a.LinkedUserId == i.InviteeId) &&
+                 db.Alternates.Any(a => a.UserId == i.InviteeId && a.LinkedUserId == i.RequesterId)));
+
         // ---- Do jagahon ke beech doori (km), "Haversine" formula. Pehle ye SQL mein hota tha. ----
         public static double DistanceKm(double lat1, double lon1, double lat2, double lon2)
         {
@@ -144,7 +165,7 @@ namespace fyp2.Controllers
                           }).ToList();
 
             var addresses = LatestAddresses(db, others.Select(o => o.UserId).ToList());
-            var invitations = db.AlternateInvitations
+            var invitations = CurrentAlternateInvitations(db)
                 .Where(i => i.RequesterId == userId)
                 .Select(i => new
                 {

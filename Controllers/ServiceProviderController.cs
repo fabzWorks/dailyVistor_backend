@@ -436,17 +436,6 @@ namespace fyp2.Controllers
             }
         }
 
-        // ------------------------------------------------------------------------------------
-        // POST /serviceprovider/find-provider   (aur /residents/find-provider, /search)
-        // Resident ke liye munasib providers: service, doori, shift, products ki price aur capacity ke hisaab se.
-        // ------------------------------------------------------------------------------------
-        [HttpPost("find-provider")]
-        [HttpPost("/api/my/residents/find-provider")]
-        [HttpPost("/api/residents/find-provider")]
-        [HttpPost("search")]
-        [HttpGet("find-provider")]
-        [HttpGet("/api/my/residents/find-provider")]
-        [HttpGet("/api/residents/find-provider")]
         // GET /api/my/serviceprovider/1/summary
 [HttpGet("{providerId:int}/summary")]
 public IActionResult GetSummary(int providerId)
@@ -506,12 +495,22 @@ public IActionResult GetSummary(int providerId)
         return StatusCode(500, ex.Message);
     }
 }
+
+        // Resident ke liye service, doori, shift, price aur capacity ke hisaab se providers.
+        [HttpPost("find-provider")]
+        [HttpPost("/api/my/residents/find-provider")]
+        [HttpPost("/api/residents/find-provider")]
+        [HttpPost("search")]
+        [HttpGet("find-provider")]
+        [HttpGet("/api/my/residents/find-provider")]
+        [HttpGet("/api/residents/find-provider")]
         public IActionResult FindProvider(
             [FromBody] JsonElement? rawBody,
             [FromQuery] int? residentIdQuery,
             [FromQuery] string? serviceTypeQuery,
             [FromQuery] string? fromTimeQuery,
-            [FromQuery] string? toTimeQuery)
+            [FromQuery] string? toTimeQuery,
+            [FromQuery] string? startDate = null)
         {
             try
             {
@@ -526,6 +525,12 @@ public IActionResult GetSummary(int providerId)
                 if (rawBody.HasValue && rawBody.Value.ValueKind == JsonValueKind.Object)
                 {
                     var body = rawBody.Value;
+
+                    if ((body.TryGetProperty("startDate", out var dateProp) || body.TryGetProperty("StartDate", out dateProp)) &&
+                        dateProp.ValueKind == JsonValueKind.String)
+                    {
+                        startDate = dateProp.GetString() ?? startDate;
+                    }
 
                     if (body.TryGetProperty("residentId", out var rProp) || body.TryGetProperty("ResidentId", out rProp))
                     {
@@ -583,11 +588,11 @@ public IActionResult GetSummary(int providerId)
                     groups = ScheduleLogic.NormalizeGroups(groups);
                 }
 
-                var (residentFound, providers) = FindProviders(db, residentId, serviceType, groups);
+                var (residentFound, providers) = FindProviders(db, residentId, serviceType, groups, ScheduleLogic.ReadStartDate(startDate));
 
                 if (!residentFound)
                 {
-                    return Ok(new
+                    return UnprocessableEntity(new
                     {
                         message = "Resident location is missing. Please update your address.",
                         providers = Array.Empty<object>()
@@ -610,7 +615,7 @@ public IActionResult GetSummary(int providerId)
         //  Provider dhoondne ka asal hisaab (ek ek step)
         // ====================================================================================
         private static (bool residentFound, List<object> providers) FindProviders(
-            AppDbContext db, int residentId, string serviceType, List<RequestGroup> groups)
+            AppDbContext db, int residentId, string serviceType, List<RequestGroup> groups, DateTime startDate)
         {
             var empty = new List<object>();
 
@@ -805,7 +810,7 @@ public IActionResult GetSummary(int providerId)
                 }
 
                 // 5e. price ka andaza
-                var (monthly, daily, lines) = ScheduleLogic.Estimate(groups, prices);
+                var (monthly, daily, lines) = ScheduleLogic.Estimate(groups, prices, startDate);
 
                 // Jawab (naam wahi jo purani SQL se aate the, frontend inhi se padhta hai)
                 matched.Add(new

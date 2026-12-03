@@ -13,6 +13,9 @@ namespace fyp2.Models
         [Column("user_id")]
         public int UserId { get; set; }
 
+        [Column("linked_user_id")]
+        public int? LinkedUserId { get; set; }
+
         [Column("user_role")]
         public string UserRole { get; set; } = "";
 
