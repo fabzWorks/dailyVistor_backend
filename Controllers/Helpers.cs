@@ -7,6 +7,9 @@ namespace fyp2.Controllers
     // Chhote kaam jo kai controllers mein chahiye hote hain, ek hi jagah (baar baar likhna nahi padta).
     public static class Helpers
     {
+        public static IQueryable<SubscriptionEntity> VisibleSubscriptions(AppDbContext db) =>
+            db.Subscriptions.Where(s => s.Status != "COMPLETED" || s.CancellationRequestedAt == null);
+
         public static List<UserEntity> LockAlternatePair(AppDbContext db, int firstUserId, int secondUserId) =>
             db.Users.FromSqlInterpolated($@"
                 SELECT * FROM `User` WHERE user_id IN ({firstUserId}, {secondUserId})
@@ -129,8 +132,9 @@ namespace fyp2.Controllers
         }
 
         // ---- Is provider (userId) ke qareeb doosre providers jo "alternate" ban sakte hain ----
-        // Shart: doori <= is provider ka apna service radius. Same service wale pehle, phir qareeb wale.
-        public static List<NearbyProvider> NearbyProvidersForAlternate(AppDbContext db, int userId)
+        // Same-service providers come first, followed by distance.
+        public static List<NearbyProvider> NearbyProvidersForAlternate(AppDbContext db, int userId,
+            double? searchRadiusKm = null, int? candidateUserId = null)
         {
             var result = new List<NearbyProvider>();
 
@@ -144,7 +148,7 @@ namespace fyp2.Controllers
                 .FirstOrDefault();
             var myAddress = LatestAddress(db, userId);
 
-            if (me == null || myAddress == null)
+            if (me == null || myAddress == null || (myAddress.Latitude == 0 && myAddress.Longitude == 0))
             {
                 return result;
             }
@@ -153,11 +157,11 @@ namespace fyp2.Controllers
             var others = (from sp in db.ServiceProviders
                           join u in db.Users on sp.UserId equals u.UserId
                           join s in db.Services on sp.ServiceId equals s.ServiceId
-                          where sp.UserId != userId && u.Role == "PROVIDER"
+                          where sp.UserId != userId && u.Role == "PROVIDER" &&
+                                (candidateUserId == null || sp.UserId == candidateUserId)
                           select new
                           {
                               sp.ServiceId,
-                              sp.Rating,
                               u.UserId,
                               u.UserName,
                               u.ContactNo,
@@ -177,16 +181,16 @@ namespace fyp2.Controllers
             foreach (var o in others)
             {
                 // jis provider ka address nahi, wo list mein nahi aata
-                if (!addresses.TryGetValue(o.UserId, out var address))
+                if (!addresses.TryGetValue(o.UserId, out var address) || (address.Latitude == 0 && address.Longitude == 0))
                 {
                     continue;
                 }
 
-                double distance = Math.Round(DistanceKm(
+                double distance = DistanceKm(
                     (double)myAddress.Latitude, (double)myAddress.Longitude,
-                    (double)address.Latitude, (double)address.Longitude), 2);
+                    (double)address.Latitude, (double)address.Longitude);
 
-                if (distance > me.ServiceRadiusKm)
+                if (distance > (searchRadiusKm ?? me.ServiceRadiusKm))
                 {
                     continue;
                 }
@@ -201,9 +205,8 @@ namespace fyp2.Controllers
                     Address = JoinAddress(address),
                     ServiceName = o.ServiceName,
                     SameService = o.ServiceId == me.ServiceId,
-                    Rating = o.Rating,
                     InvitationStatus = invitation?.Status,
-                    DistanceKm = distance,
+                    DistanceKm = Math.Round(distance, 2),
                     RadiusKm = me.ServiceRadiusKm
                 });
             }
@@ -225,7 +228,6 @@ namespace fyp2.Controllers
         public string Address { get; set; } = "";
         public string ServiceName { get; set; } = "";
         public bool SameService { get; set; }
-        public decimal Rating { get; set; }
         public string? InvitationStatus { get; set; }
         public double DistanceKm { get; set; }
         public int RadiusKm { get; set; }

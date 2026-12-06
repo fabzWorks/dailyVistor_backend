@@ -451,7 +451,6 @@ public IActionResult GetSummary(int providerId)
             {
                 sp.ProviderId,
                 sp.UserId,
-                sp.Rating,
 
                 ProviderName = db.Users
                     .Where(u => u.UserId == sp.UserId)
@@ -648,7 +647,6 @@ public IActionResult GetSummary(int providerId)
                                 {
                                     sp.ProviderId,
                                     sp.ServiceRadiusKm,
-                                    sp.Rating,
                                     u.UserId,
                                     u.UserName,
                                     u.UserEmail,
@@ -679,7 +677,6 @@ public IActionResult GetSummary(int providerId)
                               {
                                   x.ProviderId,
                                   x.ServiceRadiusKm,
-                                  x.Rating,
                                   x.UserId,
                                   x.UserName,
                                   x.UserEmail,
@@ -760,7 +757,7 @@ public IActionResult GetSummary(int providerId)
                     priceList.Add(new { productId = r.ProductId, productName = r.ProductName, unit = r.Unit, price = r.Price });
                 }
 
-                // 5c. resident ke har din/time ko shifts cover karein, aur (garbage ke ilawa) har product ki price ho
+                // 5c. Resident ke har din shift overlap ho, aur (garbage ke ilawa) har product ki price ho
                 bool ok = true;
 
                 foreach (var g in groups)
@@ -770,7 +767,7 @@ public IActionResult GetSummary(int providerId)
 
                     foreach (var day in g.Days)
                     {
-                        if (!ScheduleLogic.ShiftsCover(shifts, day, gFrom, gTo))
+                        if (!ScheduleLogic.HasWorkingOverlap(shifts, day, gFrom, gTo))
                         {
                             ok = false;
                             break;
@@ -802,7 +799,7 @@ public IActionResult GetSummary(int providerId)
                     .Select(r => ScheduleLogic.GroupsOfSubscription(r.Schedule, r.VisitTime, r.VisitEndTime, r.GroupsJson))
                     .ToList();
 
-                var (hasRoom, free) = ScheduleLogic.CheckCapacity(groups, existing, shifts);
+                var (hasRoom, free) = ScheduleLogic.CheckCapacity(groups, shifts, existing);
 
                 if (!hasRoom)
                 {
@@ -823,7 +820,6 @@ public IActionResult GetSummary(int providerId)
                     service_id = c.ServiceId,
                     service_type = c.ServiceName,
                     service_radius_km = c.ServiceRadiusKm,
-                    rating = c.Rating,
                     area = c.Area,
                     address_line = c.AddressLine,
                     latitude = c.Latitude,
@@ -864,8 +860,7 @@ public IActionResult GetSummary(int providerId)
                         ContactNo = u.ContactNo,
                         ServiceRadiusKm = sp.ServiceRadiusKm,
                         ServiceId = sp.ServiceId,
-                        ServiceName = s.ServiceName,
-                        Rating = sp.Rating
+                        ServiceName = s.ServiceName
                     }).ToList();
         }
     }
@@ -881,7 +876,6 @@ public IActionResult GetSummary(int providerId)
         public int ServiceRadiusKm { get; set; }
         public int ServiceId { get; set; }
         public string ServiceName { get; set; } = "";
-        public decimal Rating { get; set; }
     }
 
     // Qareebi provider (GET /nearby/{userId})

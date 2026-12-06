@@ -246,8 +246,7 @@ public class ChangePasswordRequest
                                  ProviderId = sp.ProviderId,
                                  ServiceId = sp.ServiceId,
                                  ServiceName = s.ServiceName,
-                                 ServiceRadiusKm = sp.ServiceRadiusKm,
-                                 Rating = sp.Rating
+                                 ServiceRadiusKm = sp.ServiceRadiusKm
                              }).FirstOrDefault();
 
                     if (p != null)
@@ -257,8 +256,7 @@ public class ChangePasswordRequest
                             providerId = p.ProviderId,
                             serviceId = p.ServiceId,
                             serviceName = p.ServiceName,
-                            serviceRadiusKm = p.ServiceRadiusKm,
-                            rating = p.Rating
+                            serviceRadiusKm = p.ServiceRadiusKm
                         };
 
                         // Provider ki service ke saare products (Offered = usne price rakhi hai)
@@ -381,9 +379,9 @@ public class ChangePasswordRequest
                     return BadRequest(new { message = "Password must be at least 6 characters." });
                 }
 
-                if (serviceRadiusKm.HasValue && (serviceRadiusKm.Value < 1 || serviceRadiusKm.Value > 100))
+                if (serviceRadiusKm.HasValue && (serviceRadiusKm.Value < 1 || serviceRadiusKm.Value > 500))
                 {
-                    return BadRequest(new { message = "Service radius must be between 1 and 100 km." });
+                    return BadRequest(new { message = "Service radius must be between 1 and 500 km." });
                 }
 
                 // Service (doodh / kachra / akhbar) sign-up par tay hoti hai, profile se badal nahi sakti

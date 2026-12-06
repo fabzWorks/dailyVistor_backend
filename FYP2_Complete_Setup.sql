@@ -38,7 +38,6 @@ CREATE TABLE ServiceProvider (
   user_id           INT NOT NULL UNIQUE,
   service_radius_km INT NOT NULL,
   service_id        INT NOT NULL,
-  rating            DECIMAL(2,1) NOT NULL DEFAULT 4.8,
   CONSTRAINT fk_sp_user    FOREIGN KEY (user_id)    REFERENCES `User`(user_id) ON DELETE CASCADE,
   CONSTRAINT fk_sp_service FOREIGN KEY (service_id) REFERENCES Service(service_id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
@@ -128,6 +127,7 @@ CREATE TABLE Subscription (
   daily_rate      DECIMAL(10,2) NOT NULL DEFAULT 200.00,
   groups_json     LONGTEXT DEFAULT NULL,                    -- copied from the accepted ServiceRequest (per-day details)
   status          ENUM('ACTIVE','PAUSED','COMPLETED') NOT NULL DEFAULT 'ACTIVE',
+  cancellation_requested_at DATETIME DEFAULT NULL,
   created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_sub_resident FOREIGN KEY (resident_id) REFERENCES `User`(user_id) ON DELETE CASCADE,
   CONSTRAINT fk_sub_provider FOREIGN KEY (provider_id) REFERENCES ServiceProvider(provider_id) ON DELETE CASCADE,
@@ -233,6 +233,21 @@ CREATE TABLE Payment (
   CONSTRAINT fk_pay_sub FOREIGN KEY (subscription_id) REFERENCES Subscription(subscription_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE PaymentCycle (
+  payment_cycle_id INT AUTO_INCREMENT PRIMARY KEY,
+  subscription_id INT NOT NULL,
+  period_start DATE NOT NULL,
+  period_end DATE NOT NULL,
+  present_days INT NOT NULL,
+  total_amount DECIMAL(10,2) NOT NULL,
+  status ENUM('DUE','PENDING','PAID') NOT NULL,
+  is_final TINYINT(1) NOT NULL DEFAULT 0,
+  paid_at DATETIME NULL,
+  UNIQUE KEY uk_payment_cycle_start (subscription_id, period_start),
+  CONSTRAINT fk_payment_cycle_subscription FOREIGN KEY (subscription_id)
+    REFERENCES Subscription(subscription_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- 14. NOTIFICATION ------------------------------------------------------------------
 CREATE TABLE Notification (
   notification_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -240,6 +255,7 @@ CREATE TABLE Notification (
   title           VARCHAR(100) NOT NULL,
   message         VARCHAR(500) NOT NULL,
   type            VARCHAR(30) NOT NULL DEFAULT 'VISIT',   -- REQUEST, VISIT, ARRIVAL, COMPLETION, ALTERNATE, OUT_OF_STATION, PAYMENT
+  payment_cycle_id INT DEFAULT NULL,
   is_read         TINYINT(1) NOT NULL DEFAULT 0,
   created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES `User`(user_id) ON DELETE CASCADE

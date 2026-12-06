@@ -18,8 +18,5 @@ namespace fyp2.Models
 
         [Column("service_id")]
         public int ServiceId { get; set; }
-
-        [Column("rating")]
-        public decimal Rating { get; set; } = 4.8m;
     }
 }

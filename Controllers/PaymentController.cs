@@ -96,29 +96,7 @@ namespace fyp2.Controllers
                 int presentDays = presentDates.Count;
                 decimal totalAmount = 0;
 
-                foreach (var date in presentDates)
-                {
-                    string day = date.ToString("ddd", System.Globalization.CultureInfo.InvariantCulture);   // Mon, Tue ...
-                    decimal rate = 0;
-
-                    foreach (var g in groups.Where(x => x.Days.Any(d => string.Equals(d, day, StringComparison.OrdinalIgnoreCase))))
-                    {
-                        foreach (var item in g.Items)
-                        {
-                            if (prices.TryGetValue(ScheduleLogic.NormalizeProduct(item.ProductName), out decimal unit))
-                            {
-                                rate += item.Quantity * unit;
-                            }
-                        }
-                    }
-
-                    if (rate <= 0)
-                    {
-                        rate = fallbackRate;   // price na mile to subscription ka rate
-                    }
-
-                    totalAmount += rate;
-                }
+                totalAmount = presentDates.Sum(date => BillingCycles.RateForDay(groups, prices, fallbackRate, date));
 
                 totalAmount = Math.Round(totalAmount, 2);
                 decimal dailyRate = presentDays > 0 ? Math.Round(totalAmount / presentDays, 2) : fallbackRate;
@@ -141,50 +119,10 @@ namespace fyp2.Controllers
             }
         }
 
-        // POST /payments/confirm?subscriptionId=5&billingMonth=2026-11&amount=3000&presentDays=30&dailyRate=100&method=CASH
-        // Us mahine ki payment pehle se ho to usay PAID kar do, warna nayi bana do.
         [HttpPost("confirm")]
-        public IActionResult ConfirmPayment(
-            int subscriptionId,
-            string billingMonth,
-            decimal amount,
-            int presentDays,
-            decimal dailyRate,
-            string method = "CASH")
-        {
-            try
-            {
-                var payment = db.Payments
-                    .Where(p => p.SubscriptionId == subscriptionId && p.BillingMonth == billingMonth)
-                    .FirstOrDefault();
+        public IActionResult ConfirmPayment() =>
+            StatusCode(410, new { message = "Use the payment notification to submit or approve a billing cycle." });
 
-                if (payment == null)
-                {
-                    payment = new PaymentEntity
-                    {
-                        SubscriptionId = subscriptionId,
-                        BillingMonth = billingMonth,
-                        PresentDays = presentDays,
-                        DailyRate = dailyRate,
-                        TotalAmount = amount
-                    };
-                    db.Payments.Add(payment);
-                }
-
-                payment.Status = "PAID";
-                payment.PaymentMethod = method;
-                payment.PaymentDate = DateTime.Today;
-                payment.ConfirmedByProvider = true;
-
-                db.SaveChanges();
-
-                return Ok(new { message = "Payment confirmed successfully!" });
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, ex.Message);
-            }
-        }
         // GET /api/my/payments/resident/1   -> resident ki saari payments (naya mahina pehle)
 [HttpGet("resident/{residentId}")]
 public IActionResult GetByResident(int residentId)

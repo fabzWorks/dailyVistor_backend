@@ -1,6 +1,7 @@
 using fyp2.Data;
 using Microsoft.OpenApi.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,6 +24,13 @@ builder.Services.AddCors(options =>
 
 // 4. Swagger
 builder.Services.AddEndpointsApiExplorer();
+var dataProtection = builder.Services.AddDataProtection();
+if (builder.Configuration.GetValue<bool>("Billing:EphemeralKeys"))
+{
+    dataProtection.UseEphemeralDataProtectionProvider();
+}
+builder.Services.AddSingleton<BillingSessions>();
+builder.Services.AddHostedService<BillingReminderService>();
 builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new OpenApiInfo

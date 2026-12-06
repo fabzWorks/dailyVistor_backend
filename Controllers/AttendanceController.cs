@@ -2,6 +2,8 @@
 using fyp2.Data;
 using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace fyp2.Controllers
 {
@@ -184,11 +186,7 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
             try
             {
                 DateTime today = date?.Date ?? DateTime.Today;
-                var providerDecisionsForDate = from d in db.OutOfStationDecisions
-                                               join o in db.OutOfStations on d.OosId equals o.OosId
-                                               where d.ServiceDate == today && o.UserRole == "PROVIDER" && o.Status != "CANCELLED" &&
-                                                     (d.Action == "SKIP" || d.CoverageStatus == "ACCEPTED")
-                                               select d;
+                var providerDecisionsForDate = ProviderDecisionsOn(today);
                 var providerDecisions = providerDecisionsForDate.Where(d => !providerDecisionsForDate.Any(other =>
                     other.SubscriptionId == d.SubscriptionId && other.DecisionId > d.DecisionId));
                 var routedJobs = from d in providerDecisions
@@ -240,13 +238,14 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                                             join o in db.OutOfStations on d.OosId equals o.OosId
                                             join recipient in db.Users on d.RecipientUserId equals (int?)recipient.UserId
                                             where d.ServiceDate == today && o.UserRole == "RESIDENT" && o.Status != "CANCELLED" &&
-                                                  d.CoverageStatus == "ACCEPTED" && subIds.Contains(d.SubscriptionId)
+                                                  d.CoverageStatus == "ACCEPTED" && d.RespondedAt != null && subIds.Contains(d.SubscriptionId)
                                             orderby d.DecisionId descending
                                             select new { d.SubscriptionId, recipient.UserId, Name = recipient.UserName, Phone = recipient.ContactNo }).ToList()
                     .GroupBy(d => d.SubscriptionId).ToDictionary(g => g.Key, g => g.First());
                 var addresses = Helpers.LatestAddresses(db, rows.Select(r => r.ResidentId)
                     .Concat(neighbourAssignments.Values.Select(a => a.UserId))
                     .Distinct().ToList());
+                var shifts = Helpers.ShiftWindows(db, providerId);
 
                 var result = new List<Dictionary<string, object?>>();
 
@@ -286,6 +285,8 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
 
                     if (ForThatDay(row, s.Schedule, s.StartDate, s.GroupsJson, today))
                     {
+                        row["NavigationWindows"] = DeliveryWorkingIntervals(row, shifts, today)
+                            .Select(interval => new { From = interval.Start, To = interval.End }).ToList();
                         result.Add(row);
                     }
                 }
@@ -331,6 +332,14 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                             }).ToList();
 
                 var subIds = rows.Select(r => r.SubscriptionId).ToList();
+                var coverage = (from decision in ProviderDecisionsOn(targetDate)
+                                join provider in db.ServiceProviders on decision.RecipientUserId equals (int?)provider.UserId into providers
+                                from provider in providers.DefaultIfEmpty()
+                                where subIds.Contains(decision.SubscriptionId)
+                                orderby decision.DecisionId descending
+                                select new { decision.SubscriptionId, decision.Action, ProviderId = (int?)provider.ProviderId })
+                    .ToList().GroupBy(d => d.SubscriptionId).ToDictionary(g => g.Key, g => g.First());
+                var shiftCache = new Dictionary<int, List<ShiftWindow>>();
                 var attendance = db.Attendances
                     .Where(a => a.AttendanceDate == targetDate && subIds.Contains(a.SubscriptionId))
                     .Select(a => new
@@ -341,7 +350,8 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                         a.IsSkipped,
                         a.Quantity,
                         a.Notes,
-                        a.ResidentNote
+                        a.ResidentNote,
+                        a.ArrivedAt
                     })
                     .ToList();
 
@@ -369,6 +379,7 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                         ["GroupsJson"] = s.GroupsJson,
                         ["DailyRate"] = s.DailyRate,
                         ["VisitStatus"] = att?.VisitStatus ?? "UPCOMING",
+                        ["ArrivedAt"] = att?.ArrivedAt,
                         ["AttendanceStatus"] = att?.Status ?? "PENDING",
                         ["IsSkipped"] = (att != null && att.IsSkipped) ? 1 : 0,
                         ["Quantity"] = att?.Quantity ?? 1.0m,
@@ -379,6 +390,16 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
 
                     if (ForThatDay(row, s.Schedule, s.StartDate, s.GroupsJson, targetDate))
                     {
+                        coverage.TryGetValue(s.SubscriptionId, out var decision);
+                        int providerId = decision?.ProviderId ?? s.ProviderId;
+                        if (!shiftCache.TryGetValue(providerId, out var shifts))
+                        {
+                            shifts = Helpers.ShiftWindows(db, providerId);
+                            shiftCache.Add(providerId, shifts);
+                        }
+                        if (decision?.Action == "SKIP") row["IsSkipped"] = 1;
+                        row["NavigationWindows"] = DeliveryWorkingIntervals(row, shifts, targetDate)
+                            .Select(interval => new { From = interval.Start, To = interval.End }).ToList();
                         result.Add(row);
                     }
                 }
@@ -404,6 +425,15 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
             try
             {
                 DateTime date = (visitDate ?? DateTime.Today).Date;
+                using var transaction = db.Database.BeginTransaction(IsolationLevel.ReadCommitted);
+                if (CheckAttendanceChange(subscriptionId, date) is IActionResult blocked) return blocked;
+                visitStatus = visitStatus.Trim().ToUpperInvariant();
+                DateTime now = DateTime.Now;
+                if ((visitStatus is "ON_THE_WAY" or "ARRIVED" or "APPROVED" or "COMPLETED") &&
+                    !IsWithinDeliveryHours(subscriptionId, date, now))
+                {
+                    return BadRequest(new { message = "This delivery can only be updated during its working window." });
+                }
                 string finalStatus = status ?? (visitStatus == "COMPLETED" || visitStatus == "APPROVED" ? "PRESENT" : "PENDING");
 
                 var row = FindRow(db, subscriptionId, date);
@@ -416,7 +446,8 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                         AttendanceDate = date,
                         Status = finalStatus,
                         VisitStatus = visitStatus,
-                        Notes = notes
+                        Notes = notes,
+                        ArrivedAt = visitStatus == "ARRIVED" ? now : null
                     });
                 }
                 else
@@ -424,9 +455,11 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                     row.VisitStatus = visitStatus;
                     row.Status = finalStatus;
                     row.Notes = notes ?? row.Notes;
+                    if (visitStatus == "ARRIVED") row.ArrivedAt ??= now;
                 }
 
                 db.SaveChanges();
+                transaction.Commit();
 
                 // Notification fail ho jaye to visit update fail nahi hona chahiye
                 try { NotifyVisitChange(subscriptionId, visitStatus); } catch { }
@@ -445,9 +478,20 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
         {
             try
             {
-                DateTime day = (date ?? DateTime.Today).Date;
+                DateTime now = DateTime.Now;
+                DateTime day = (date ?? now).Date;
+                using var transaction = db.Database.BeginTransaction(IsolationLevel.ReadCommitted);
+                if (CheckAttendanceChange(subscriptionId, day) is IActionResult blocked) return blocked;
+                if (!IsWithinDeliveryHours(subscriptionId, day, DateTime.Now))
+                {
+                    return BadRequest(new { message = "Navigate is available only during the delivery window and the visitor's working hours." });
+                }
 
                 var row = FindRow(db, subscriptionId, day);
+                if (row?.IsSkipped == true || row?.VisitStatus is "ARRIVED" or "COMPLETED" or "APPROVED" or "DECLINED")
+                {
+                    return BadRequest(new { message = "This delivery is no longer available for navigation." });
+                }
 
                 if (row == null)
                 {
@@ -465,6 +509,7 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                 }
 
                 db.SaveChanges();
+                transaction.Commit();
 
                 return Ok(new { message = "Trip started" });
             }
@@ -480,7 +525,10 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
         {
             try
             {
-                DateTime day = (date ?? DateTime.Today).Date;
+                DateTime now = DateTime.Now;
+                DateTime day = (date ?? now).Date;
+                using var transaction = db.Database.BeginTransaction(IsolationLevel.ReadCommitted);
+                if (CheckAttendanceChange(subscriptionId, day) is IActionResult blocked) return blocked;
 
                 var row = FindRow(db, subscriptionId, day);
 
@@ -488,6 +536,13 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                 if (row != null && row.NearNotifiedAt != null)
                 {
                     return Ok(new { sent = false, message = "Resident was already notified" });
+                }
+
+                if (row?.IsSkipped == true ||
+                    (row != null && row.VisitStatus is not ("UPCOMING" or "ON_THE_WAY")) ||
+                    !IsWithinDeliveryHours(subscriptionId, day, DateTime.Now))
+                {
+                    return Ok(new { sent = false, message = "This delivery is outside working hours or no longer active." });
                 }
 
                 if (row == null)
@@ -521,6 +576,7 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                 }
 
                 db.SaveChanges();
+                transaction.Commit();
 
                 return Ok(new { sent = true, message = "Resident notified" });
             }
@@ -603,6 +659,8 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
             try
             {
                 DateTime day = date.Date;
+                using var transaction = db.Database.BeginTransaction(IsolationLevel.ReadCommitted);
+                if (CheckAttendanceChange(subscriptionId, day) is IActionResult blocked) return blocked;
 
                 var row = FindRow(db, subscriptionId, day);
 
@@ -630,6 +688,7 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                 }
 
                 db.SaveChanges();
+                transaction.Commit();
 
                 return Ok(new { message = "Day schedule updated successfully!" });
             }
@@ -651,6 +710,8 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
             try
             {
                 DateTime day = date.Date;
+                using var transaction = db.Database.BeginTransaction(IsolationLevel.ReadCommitted);
+                if (CheckAttendanceChange(subscriptionId, day) is IActionResult blocked) return blocked;
 
                 var row = FindRow(db, subscriptionId, day);
 
@@ -682,6 +743,7 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                 }
 
                 db.SaveChanges();
+                transaction.Commit();
 
                 // Provider ke liye notification (fail ho to koi masla nahi)
                 try
@@ -722,6 +784,8 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
             try
             {
                 DateTime day = date.Date;
+                using var transaction = db.Database.BeginTransaction(IsolationLevel.ReadCommitted);
+                if (CheckAttendanceChange(subscriptionId, day) is IActionResult blocked) return blocked;
                 string act = action.ToUpper();
 
                 string visitStatus = "APPROVED";
@@ -757,6 +821,7 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
                     row.MarkedBy = "PROVIDER";
                     db.SaveChanges();
                 }
+                transaction.Commit();
 
                 // Resident ko batao (fail ho to koi masla nahi)
                 try
@@ -828,16 +893,6 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
             string status = (visitStatus ?? "").ToUpper();
             if (status == "ARRIVED")
             {
-                DateTime today = DateTime.Today;
-                var row = db.Attendances
-                    .Where(a => a.SubscriptionId == subscriptionId && a.AttendanceDate == today)
-                    .FirstOrDefault();
-
-                if (row != null && row.ArrivedAt == null)
-                {
-                    row.ArrivedAt = DateTime.Now;
-                }
-
                 var info = GetInfo(db, subscriptionId);
                 if (info != null)
                 {
@@ -900,6 +955,60 @@ public IActionResult GetReport(int subscriptionId, string? month = null)
             }
 
             return true;
+        }
+
+        private IActionResult? CheckAttendanceChange(int subscriptionId, DateTime day)
+        {
+            var sub = BillingCycles.LockSubscription(db, subscriptionId);
+            if (sub == null) return NotFound(new { message = "Subscription not found." });
+            if (sub.CancellationRequestedAt != null)
+                return Conflict(new { message = "This subscription is paused for cancellation or has ended." });
+            if (BillingCycles.HasClosedDay(db, subscriptionId, day))
+                return Conflict(new { message = "Attendance cannot be changed after the billing period has closed." });
+            return null;
+        }
+
+        private IQueryable<OutOfStationDecisionEntity> ProviderDecisionsOn(DateTime date)
+        {
+            return from decision in db.OutOfStationDecisions
+                   join period in db.OutOfStations on decision.OosId equals period.OosId
+                   where decision.ServiceDate == date && period.UserRole == "PROVIDER" && period.Status != "CANCELLED" &&
+                         (decision.Action == "SKIP" || decision.CoverageStatus == "ACCEPTED")
+                   select decision;
+        }
+
+        private bool IsWithinDeliveryHours(int subscriptionId, DateTime day, DateTime now)
+        {
+            if (day != now.Date) return false;
+
+            var sub = db.Subscriptions.FirstOrDefault(s => s.SubscriptionId == subscriptionId && s.Status == "ACTIVE");
+            if (sub == null) return false;
+
+            var delivery = new Dictionary<string, object?>
+            {
+                ["VisitTime"] = sub.VisitTime,
+                ["VisitEndTime"] = sub.VisitEndTime
+            };
+            if (!ForThatDay(delivery, sub.Schedule, sub.StartDate, sub.GroupsJson, day)) return false;
+
+            int providerId = sub.ProviderId;
+            var decision = ProviderDecisionsOn(day).Where(d => d.SubscriptionId == subscriptionId)
+                .OrderByDescending(d => d.DecisionId).FirstOrDefault();
+            if (decision?.Action == "SKIP") return false;
+            if (decision?.RecipientUserId is int recipientId)
+            {
+                providerId = db.ServiceProviders.Where(p => p.UserId == recipientId).Select(p => p.ProviderId).FirstOrDefault();
+            }
+
+            return DeliveryWorkingIntervals(delivery, Helpers.ShiftWindows(db, providerId), day)
+                .Any(interval => interval.Start <= now.TimeOfDay && now.TimeOfDay < interval.End);
+        }
+
+        private static List<(TimeSpan Start, TimeSpan End)> DeliveryWorkingIntervals(
+            Dictionary<string, object?> row, IEnumerable<ShiftWindow> shifts, DateTime date)
+        {
+            return ScheduleLogic.WorkingIntervals(shifts, date.ToString("ddd", CultureInfo.InvariantCulture),
+                TimeKey(row["VisitTime"]), TimeKey(row["VisitEndTime"]));
         }
 
         // Visit time ke hisaab se sab se pehle wala upar

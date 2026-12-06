@@ -22,7 +22,7 @@ namespace fyp2.Controllers
     //
     // A provider is shown to the resident ONLY if, for EVERY group:
     //   1. the provider works on EVERY day of the group (his shifts),
-    //   2. one of his shifts on that day overlaps the requested time window,
+    //   2. his shifts overlap the requested time window on each day,
     //   3. he sells EVERY product of the group (ProviderPrice rows),
     //   4. he still has a free 1-hour slot (max 6 residents per hour),
     // and the resident is inside the provider's service radius (checked in SQL).
@@ -299,13 +299,51 @@ namespace fyp2.Controllers
         }
 
         // ------------------------------------------------------------------ matching
-        /// <summary>Does the provider work on this day, at a time that overlaps the requested window?</summary>
-        public static bool ShiftsCover(IEnumerable<ShiftWindow> shifts, string day, TimeSpan from, TimeSpan to)
+        public static bool HasWorkingOverlap(IEnumerable<ShiftWindow> shifts, string day, TimeSpan from, TimeSpan to)
         {
-            if (to <= from) to = from.Add(TimeSpan.FromHours(1));
-            // the visit itself takes ~10 minutes, so an overlap of 10 minutes (or the whole window if it is shorter) is enough
-            double needed = Math.Min(10, (to - from).TotalMinutes);
-            return shifts.Any(s => s.Days.Contains(day) && OverlapMinutes(s.Start, s.End, from, to) >= needed);
+            return WorkingIntervals(shifts, day, from, to).Count > 0;
+        }
+
+        public static List<(TimeSpan Start, TimeSpan End)> WorkingIntervals(
+            IEnumerable<ShiftWindow> shifts, string day, TimeSpan from, TimeSpan to)
+        {
+            var intervals = new List<(TimeSpan Start, TimeSpan End)>();
+            var midnight = TimeSpan.FromDays(1);
+            int dayIndex = Array.IndexOf(Week, day);
+            if (dayIndex < 0 || from < TimeSpan.Zero || to <= from || to > midnight) return intervals;
+
+            string previousDay = Week[(dayIndex + Week.Length - 1) % Week.Length];
+            var ranges = new List<(TimeSpan Start, TimeSpan End)>();
+            foreach (var shift in shifts)
+            {
+                bool overnight = shift.End < shift.Start;
+                if (shift.Days.Contains(day))
+                {
+                    ranges.Add((shift.Start, overnight ? midnight : shift.End));
+                }
+                if (overnight && shift.Days.Contains(previousDay))
+                {
+                    ranges.Add((TimeSpan.Zero, shift.End));
+                }
+            }
+
+            foreach (var range in ranges.OrderBy(range => range.Start))
+            {
+                var start = range.Start > from ? range.Start : from;
+                var end = range.End < to ? range.End : to;
+                if (end <= start) continue;
+
+                if (intervals.Count == 0 || start > intervals[^1].End)
+                {
+                    intervals.Add((start, end));
+                }
+                else if (end > intervals[^1].End)
+                {
+                    intervals[^1] = (intervals[^1].Start, end);
+                }
+            }
+
+            return intervals;
         }
 
         public static IEnumerable<TimeSpan> HourSlots(TimeSpan from, TimeSpan to)
@@ -318,44 +356,40 @@ namespace fyp2.Controllers
 
         /// <summary>
         /// Capacity: max 6 residents per 1-hour slot. A request still fits when, on EVERY requested day,
-        /// at least one 1-hour slot inside the requested window (and inside the provider's shift) has a free place.
+        /// at least one hourly slot touching the shift-validated window has a free place.
         /// </summary>
         public static (bool ok, int freePlaces) CheckCapacity(
             IEnumerable<RequestGroup> requested,
-            IReadOnlyList<List<RequestGroup>> existingSubscriptions,
-            IReadOnlyCollection<ShiftWindow>? shifts = null)
+            IReadOnlyCollection<ShiftWindow> shifts,
+            IReadOnlyList<List<RequestGroup>> existingSubscriptions)
         {
             int worstDayFree = MaxResidentsPerHour;
             foreach (var g in requested)
             {
-                TryParseTime(g.From, out var from); TryParseTime(g.To, out var to);
-                if (to <= from) to = from.Add(TimeSpan.FromHours(1));
-
                 foreach (var day in g.Days)
                 {
-                    int bestFreeThisDay = 0;
-                    bool anySlot = false;
-                    foreach (var slot in HourSlots(from, to))
-                    {
-                        var slotEnd = slot.Add(TimeSpan.FromHours(1));
-                        if (shifts != null && shifts.Count > 0 && !ShiftsCover(shifts, day, slot, slotEnd)) continue;
-                        anySlot = true;
-
-                        int booked = 0;
-                        foreach (var sub in existingSubscriptions)
-                        {
-                            bool hit = sub.Any(sg => sg.Days.Contains(day) &&
-                                TryParseTime(sg.From, out var sf) && TryParseTime(sg.To, out var st) &&
-                                OverlapMinutes(sf, st <= sf ? sf.Add(TimeSpan.FromHours(1)) : st, slot, slotEnd) > 0);
-                            if (hit) booked++;
-                        }
-                        bestFreeThisDay = Math.Max(bestFreeThisDay, MaxResidentsPerHour - booked);
-                    }
-                    if (!anySlot || bestFreeThisDay <= 0) return (false, 0);
+                    var bookingsBySlot = existingSubscriptions.SelectMany(sub => sub
+                        .Where(group => group.Days.Contains(day))
+                        .SelectMany(group => WorkingHourSlots(group, shifts, day)).Distinct())
+                        .ToLookup(slot => slot);
+                    int bestFreeThisDay = WorkingHourSlots(g, shifts, day)
+                        .Select(slot => MaxResidentsPerHour - bookingsBySlot[slot].Count())
+                        .DefaultIfEmpty(0).Max();
+                    if (bestFreeThisDay <= 0) return (false, 0);
                     worstDayFree = Math.Min(worstDayFree, bestFreeThisDay);
                 }
             }
             return (true, worstDayFree);
+        }
+
+        private static IEnumerable<TimeSpan> WorkingHourSlots(RequestGroup group, IEnumerable<ShiftWindow> shifts, string day)
+        {
+            if (!TryParseTime(group.From, out var from) || !TryParseTime(group.To, out var to))
+                return Enumerable.Empty<TimeSpan>();
+            if (to <= from) to = from.Add(TimeSpan.FromHours(1));
+
+            return WorkingIntervals(shifts, day, from, to)
+                .SelectMany(interval => HourSlots(interval.Start, interval.End));
         }
 
         // ------------------------------------------------------------------ price

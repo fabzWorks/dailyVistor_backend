@@ -22,6 +22,9 @@ namespace fyp2.Models
         [Column("type")]
         public string Type { get; set; } = "VISIT";
 
+        [Column("payment_cycle_id")]
+        public int? PaymentCycleId { get; set; }
+
         [Column("is_read")]
         public bool IsRead { get; set; } = false;
 

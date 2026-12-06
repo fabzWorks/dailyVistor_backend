@@ -172,7 +172,7 @@ The port is hard-coded in `Program.cs` (`UseUrls("http://0.0.0.0:5298")`). `0.0.
 * **Catalog**: product list per service (Cow/Goat/Camel milk, cheese, ghee, Dawn, Jang, …) and **provider-specific price list** (upsert).
 
 ### 8.3 Providers, shifts & addresses
-* Provider profile CRUD (radius km, service, rating).
+* Provider profile CRUD (radius km, service).
 * **Shifts**: working hours + days for each provider.
 * **Addresses** with latitude/longitude; "nearby users" lookup for choosing neighbours/colleagues as alternates.
 

@@ -35,6 +35,7 @@ namespace fyp2.Data
         public DbSet<AlternateInvitationEntity> AlternateInvitations => Set<AlternateInvitationEntity>();
         public DbSet<OutOfStationDecisionEntity> OutOfStationDecisions => Set<OutOfStationDecisionEntity>();
         public DbSet<PaymentEntity> Payments => Set<PaymentEntity>();
+        public DbSet<PaymentCycleEntity> PaymentCycles => Set<PaymentCycleEntity>();
         public DbSet<NotificationEntity> Notifications => Set<NotificationEntity>();
 
         // Connection string appsettings.json se (ya ConnectionStrings__DefaultConnection

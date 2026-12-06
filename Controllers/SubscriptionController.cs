@@ -2,6 +2,8 @@
 using fyp2.Data;
 using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace fyp2.Controllers
 {
@@ -73,7 +75,7 @@ namespace fyp2.Controllers
             {
                 DateTime today = DateTime.Today;
 
-                var subs = (from s in db.Subscriptions
+                var subs = (from s in Helpers.VisibleSubscriptions(db)
                             join srv in db.Services on s.ServiceId equals srv.ServiceId
                             where s.ResidentId == residentId
                             orderby s.SubscriptionId descending
@@ -92,6 +94,7 @@ select new
                                 s.StartDate,
                                 s.ServiceId,
                                 s.Status,
+                                s.CancellationRequestedAt,
                                 s.CreatedAt,
                                 ServiceName = srv.ServiceName
                             }).ToList();
@@ -193,6 +196,7 @@ select new
                         VisitEndTime = s.VisitEndTime,
                         DailyRate = s.DailyRate,
                         Status = s.Status,
+                        CancellationRequestedAt = s.CancellationRequestedAt,
                         CreatedAt = s.CreatedAt,
                         ProviderIsOutOfStation = oos != null ? 1 : 0,
                         ProviderOosAction = oos?.Action,
@@ -219,7 +223,7 @@ select new
             {
                 DateTime today = DateTime.Today;
 
-                var subs = (from s in db.Subscriptions
+                var subs = (from s in Helpers.VisibleSubscriptions(db)
                             join u in db.Users on s.ResidentId equals u.UserId
                             join srv in db.Services on s.ServiceId equals srv.ServiceId
                             where s.ProviderId == providerId
@@ -239,6 +243,7 @@ select new
                                 s.StartDate,
                                 s.ServiceId,
                                 s.Status,
+                                s.CancellationRequestedAt,
                                 s.CreatedAt,
                                 ResidentName = u.UserName,
                                 ResidentContact = u.ContactNo,
@@ -323,6 +328,7 @@ select new
                         VisitEndTime = s.VisitEndTime,
                         DailyRate = s.DailyRate,
                         Status = s.Status,
+                        CancellationRequestedAt = s.CancellationRequestedAt,
                         CreatedAt = s.CreatedAt,
                         IsOutOfStation = oos != null ? 1 : 0,
                         OosAction = oos?.Action,
@@ -399,16 +405,21 @@ select new
         {
             try
             {
-                var sub = db.Subscriptions
-                    .Where(s => s.SubscriptionId == id)
-                    .FirstOrDefault();
-
-                if (sub != null)
+                status = status.ToUpperInvariant();
+                using var transaction = db.Database.BeginTransaction(IsolationLevel.ReadCommitted);
+                var sub = BillingCycles.LockSubscription(db, id);
+                if (sub == null) return NotFound(new { message = "Subscription not found." });
+                if (status == sub.Status) return Ok(new { message = $"Subscription status is {status}." });
+                if (status == "COMPLETED" || sub.CancellationRequestedAt != null || sub.Status == "COMPLETED")
                 {
-                    sub.Status = status;
-                    db.SaveChanges();
+                    return Conflict(new { message = "Use the resident cancellation flow to clear any outstanding payment first." });
                 }
+                if (status is not ("ACTIVE" or "PAUSED"))
+                    return BadRequest(new { message = "Choose ACTIVE or PAUSED." });
 
+                sub.Status = status;
+                db.SaveChanges();
+                transaction.Commit();
                 return Ok(new { message = $"Subscription status updated to {status}" });
             }
             catch (Exception ex)

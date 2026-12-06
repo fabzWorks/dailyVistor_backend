@@ -12,10 +12,12 @@ namespace fyp2.Controllers
     public class AuthController : ControllerBase
     {
         private readonly AppDbContext db;
+        private readonly BillingSessions billingSessions;
 
-        public AuthController(AppDbContext context)
+        public AuthController(AppDbContext context, BillingSessions billingSessions)
         {
             db = context;
+            this.billingSessions = billingSessions;
         }
 
         // POST /auth/register       (aur /residents/signup, /visitors/signup)
@@ -43,6 +45,12 @@ namespace fyp2.Controllers
 
                 string contactNo = GetString(body, "contactNo", "phone");
                 string gender = GetString(body, "gender");
+                int radius = 10;
+                if (role == "PROVIDER" && body.TryGetProperty("serviceRadiusKm", out var radiusProp) &&
+                    (radiusProp.ValueKind != JsonValueKind.Number || !radiusProp.TryGetInt32(out radius) || radius < 1 || radius > 500))
+                {
+                    return BadRequest(new { message = "Service radius must be a whole number between 1 and 500 km." });
+                }
 
                 if (string.IsNullOrWhiteSpace(userEmail) || string.IsNullOrWhiteSpace(userPassword))
                 {
@@ -96,12 +104,6 @@ namespace fyp2.Controllers
                         serviceId = sidProp.GetInt32();
                     }
 
-                    int radius = 10;
-                    if (body.TryGetProperty("serviceRadiusKm", out var radProp))
-                    {
-                        radius = radProp.GetInt32();
-                    }
-
                     db.ServiceProviders.Add(new ServiceProviderEntity
                     {
                         UserId = userId,
@@ -115,6 +117,7 @@ namespace fyp2.Controllers
                 {
                     message = "Account created successfully!",
                     token = "session_active",
+                    billingToken = billingSessions.Issue(userId),
                     userId,
                     name = userName,
                     email = userEmail,
@@ -165,6 +168,7 @@ namespace fyp2.Controllers
                         u.UserId,
                         u.UserName,
                         u.UserEmail,
+                        u.UserPassword,
                         u.Role,
                         u.Gender,
                         u.ContactNo,
@@ -181,6 +185,9 @@ namespace fyp2.Controllers
                 {
                     message = "Login successful",
                     token = "session_active",
+                    billingToken = string.Equals(password, user.UserPassword, StringComparison.Ordinal)
+                        ? billingSessions.Issue(user.UserId)
+                        : null,
                     userId = user.UserId,
                     name = user.UserName,
                     email = user.UserEmail,

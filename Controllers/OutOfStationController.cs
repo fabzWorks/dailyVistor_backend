@@ -134,7 +134,8 @@ public IActionResult GetByUser(int userId)
             DateTime startDate,
             DateTime endDate,
             string action = "PAUSE",
-            int? alternateId = null)
+            int? alternateId = null,
+            bool hasDecisions = false)
         {
             try
             {
@@ -154,7 +155,8 @@ public IActionResult GetByUser(int userId)
                 // Notification bhejna zaroori nahi: fail ho jaye to chutti phir bhi save rehti hai
                 try
                 {
-                    SendCreatedNotifications(db, userId, userRole, action, alternateId);
+                    if (!hasDecisions || userRole != "RESIDENT")
+                        SendCreatedNotifications(db, userId, userRole, action, alternateId);
                     db.SaveChanges();
                 }
                 catch
@@ -228,6 +230,8 @@ public IActionResult GetByUser(int userId)
             try
             {
                 var list = (from d in db.OutOfStationDecisions
+                            join o in db.OutOfStations on d.OosId equals o.OosId
+                            join s in Helpers.VisibleSubscriptions(db) on d.SubscriptionId equals s.SubscriptionId
                             join alt in db.Alternates on d.AlternateId equals (int?)alt.AlternateId into altGroup
                             from alt in altGroup.DefaultIfEmpty()
                             where d.OosId == oosId
@@ -241,7 +245,8 @@ public IActionResult GetByUser(int userId)
                                 Action = d.Action,
                                 AlternateId = d.AlternateId,
                                 AlternateName = alt == null ? null : alt.Name,
-                                d.CoverageStatus,
+                                CoverageStatus = o.UserRole == "RESIDENT" && d.CoverageStatus == "ACCEPTED" && d.RespondedAt == null
+                                    ? "PENDING" : d.CoverageStatus,
                                 d.RecipientUserId,
                                 Notes = d.Notes
                             }).ToList();
@@ -307,7 +312,9 @@ public IActionResult GetByUser(int userId)
                     {
                         if (item.AlternateId == null)
                         {
-                            return BadRequest(new { message = "Choose an accepted alternate for alternate delivery." });
+                            return BadRequest(new { message = oos.UserRole == "PROVIDER"
+                                ? "Choose a coworker who has accepted your invitation."
+                                : "Choose a neighbour who has accepted your invitation." });
                         }
 
                         var alternate = db.Alternates.FirstOrDefault(a =>
@@ -318,7 +325,9 @@ public IActionResult GetByUser(int userId)
 
                         if (alternate?.LinkedUserId is not int recipientId)
                         {
-                            return BadRequest(new { message = "Selected alternate is not in your accepted alternate list." });
+                            return BadRequest(new { message = oos.UserRole == "PROVIDER"
+                                ? "Choose someone from your Coworkers list."
+                                : "Choose someone from your Neighbours list." });
                         }
                         linkedAlternates[alternate.AlternateId] = recipientId;
                     }
@@ -367,26 +376,33 @@ public IActionResult GetByUser(int userId)
         {
             var rows = (from d in db.OutOfStationDecisions
                         join o in db.OutOfStations on d.OosId equals o.OosId
-                        join s in db.Subscriptions on d.SubscriptionId equals s.SubscriptionId
+                        join s in Helpers.VisibleSubscriptions(db) on d.SubscriptionId equals s.SubscriptionId
                         join service in db.Services on s.ServiceId equals service.ServiceId
                         join provider in db.ServiceProviders on s.ProviderId equals provider.ProviderId
                         join providerUser in db.Users on provider.UserId equals providerUser.UserId
                         join resident in db.Users on s.ResidentId equals resident.UserId
                         join sender in db.Users on o.UserId equals sender.UserId
                         join recipient in db.Users on d.RecipientUserId equals (int?)recipient.UserId
-                        where d.CoverageStatus != null && (o.UserId == userId || recipient.UserId == userId)
+                        let autoAccepted = o.UserRole == "RESIDENT" && d.CoverageStatus == "ACCEPTED" && d.RespondedAt == null
+                        where d.CoverageStatus != null && (o.UserId == userId || recipient.UserId == userId ||
+                            (o.UserRole == "RESIDENT" && o.Status == "ACTIVE" && d.Action == "ALTERNATE" &&
+                             d.CoverageStatus == "ACCEPTED" && d.RespondedAt != null && s.Status == "ACTIVE" && providerUser.UserId == userId))
                         orderby (d.RespondedAt ?? d.CreatedAt) descending, d.DecisionId descending
                         select new
                         {
                             d.DecisionId, d.OosId, d.SubscriptionId, d.ServiceDate, d.CreatedAt, d.RespondedAt,
-                            Status = o.Status == "CANCELLED" && d.CoverageStatus != "REJECTED" ? "CANCELLED" : d.CoverageStatus,
+                            Status = o.Status == "CANCELLED" && d.CoverageStatus != "REJECTED" ? "CANCELLED"
+                                : autoAccepted ? "PENDING" : d.CoverageStatus,
                             SenderId = o.UserId, SenderRole = o.UserRole, SenderName = sender.UserName,
+                            ProviderUserId = providerUser.UserId,
                             RecipientId = recipient.UserId, RecipientName = recipient.UserName,
                             ServiceName = service.ServiceName, ProviderName = providerUser.UserName,
                             ResidentId = resident.UserId, ResidentName = resident.UserName,
                             s.AddressId, s.GroupsJson, s.VisitTime, s.VisitEndTime, s.ProductDetails
                         }).ToList();
-            var addresses = Helpers.LatestAddresses(db, rows.Select(r => r.ResidentId).Distinct().ToList());
+            var addresses = Helpers.LatestAddresses(db, rows.Select(r => r.ResidentId)
+                .Concat(rows.Where(r => r.SenderRole == "RESIDENT" && r.Status == "ACCEPTED").Select(r => r.RecipientId))
+                .Distinct().ToList());
             var addressIds = rows.Select(r => r.AddressId).OfType<int>().Distinct().ToList();
             var selectedAddresses = db.Addresses.Where(a => addressIds.Contains(a.AddressId)).ToDictionary(a => a.AddressId);
             var scheduleItems = rows.Select(r => new { r.SubscriptionId, r.ServiceDate }).Distinct().ToList();
@@ -404,9 +420,11 @@ public IActionResult GetByUser(int userId)
                 return new
                 {
                     r.DecisionId, r.OosId, r.SubscriptionId, r.ServiceDate, r.CreatedAt, r.RespondedAt, r.Status,
-                    r.SenderId, r.SenderRole, r.SenderName, r.RecipientId, r.RecipientName,
+                    r.SenderId, r.SenderRole, r.SenderName, r.RecipientId, r.RecipientName, r.ProviderUserId,
                     r.ServiceName, r.ProviderName, r.ResidentName, r.ProductDetails,
                     ResidentAddress = Helpers.JoinAddress(address ?? addresses.GetValueOrDefault(r.ResidentId)),
+                    RecipientAddress = r.SenderRole == "RESIDENT" && r.Status == "ACCEPTED"
+                        ? Helpers.JoinAddress(addresses.GetValueOrDefault(r.RecipientId)) : null,
                     VisitTime = group?.From ?? r.VisitTime,
                     VisitEndTime = group?.To ?? r.VisitEndTime,
                     Items = group?.Items,
@@ -437,7 +455,7 @@ public IActionResult GetByUser(int userId)
                          join o in db.OutOfStations on d.OosId equals o.OosId
                          where decisionIds.Contains(d.DecisionId) && d.CoverageStatus != null
                             && (cancelling ? o.UserId : d.RecipientUserId) == request.UserId
-                         select new { d.OosId, SenderId = o.UserId, d.RecipientUserId, d.ServiceDate }).ToList();
+                         select new { d.OosId, SenderId = o.UserId, o.UserRole, d.RecipientUserId, d.ServiceDate, d.SubscriptionId }).ToList();
             if (items.Count != decisionIds.Length)
                 return NotFound(new { message = "Coverage request not found." });
 
@@ -445,8 +463,18 @@ public IActionResult GetByUser(int userId)
             if (items.Any(row => row.OosId != item.OosId || row.RecipientUserId != item.RecipientUserId || row.ServiceDate != item.ServiceDate))
                 return BadRequest(new { message = "Choose services from the same out-of-station request and date." });
 
+            AddressEntity? deliveryAddress = null;
+            if (item.UserRole == "RESIDENT" && request.Status == "ACCEPTED")
+            {
+                deliveryAddress = Helpers.LatestAddress(db, request.UserId);
+                if (deliveryAddress == null || (deliveryAddress.Latitude == 0 && deliveryAddress.Longitude == 0))
+                    return BadRequest(new { message = "Save your delivery location before accepting this request." });
+            }
+
             var now = DateTime.Now;
-            var updated = db.OutOfStationDecisions.Where(d => decisionIds.Contains(d.DecisionId) && d.CoverageStatus == "PENDING" &&
+            // Older resident assignments were marked accepted without a recipient response.
+            var updated = db.OutOfStationDecisions.Where(d => decisionIds.Contains(d.DecisionId) &&
+                    (d.CoverageStatus == "PENDING" || (item.UserRole == "RESIDENT" && d.CoverageStatus == "ACCEPTED" && d.RespondedAt == null)) &&
                     db.OutOfStations.Any(o => o.OosId == d.OosId && o.Status == "ACTIVE"))
                 .ExecuteUpdate(set => set.SetProperty(d => d.CoverageStatus, request.Status)
                                          .SetProperty(d => d.RespondedAt, now));
@@ -468,6 +496,21 @@ public IActionResult GetByUser(int userId)
                 Helpers.AddNotification(db, notifyUserId.Value, $"Out of Station Request {outcome}",
                     $"{actorName} has {outcome.ToLowerInvariant()} {subject} for {item.ServiceDate.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}.",
                     "COVERAGE");
+
+                if (deliveryAddress != null)
+                {
+                    var subscriptionIds = items.Select(row => row.SubscriptionId).Distinct().ToList();
+                    var providerIds = (from s in db.Subscriptions
+                                       join provider in db.ServiceProviders on s.ProviderId equals provider.ProviderId
+                                       where subscriptionIds.Contains(s.SubscriptionId) && s.Status == "ACTIVE"
+                                       select provider.UserId).Distinct().ToList();
+                    var address = Helpers.JoinAddress(deliveryAddress);
+                    foreach (var providerId in providerIds)
+                    {
+                        Helpers.AddNotification(db, providerId, "Delivery Location Updated",
+                            $"On {item.ServiceDate:d MMM yyyy}, deliver to {actorName} at {address}. See My Schedule for the updated stop.", "ALTERNATE");
+                    }
+                }
             }
             db.SaveChanges();
             transaction.Commit();
@@ -509,14 +552,14 @@ public IActionResult GetByUser(int userId)
                 foreach (var providerUserId in providerUserIds)
                 {
                     Helpers.AddNotification(db, providerUserId, "Resident Out of Station Notice",
-                        myName + " is out of station (" + action + "). " + detail, "ALTERNATE");
+                        myName + " is out of station. " + detail, "ALTERNATE");
                 }
             }
             else if (userRole.ToUpper() == "PROVIDER")
             {
                 // Provider chutti par: uske har ACTIVE resident ko batao
                 string detail = alt != null
-                    ? "Covered by colleague " + alt.Name
+                    ? "Covered by coworker " + alt.Name
                     : "Services temporarily paused.";
 
                 var residentIds = (from s in db.Subscriptions

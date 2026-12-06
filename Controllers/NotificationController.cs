@@ -21,14 +21,17 @@ namespace fyp2.Controllers
 
         private IQueryable<NotificationEntity> UserAlerts(int userId)
         {
-            // Incoming requests have their own cards. Hide legacy copies of those cards.
+            var visibleSubscriptions = Helpers.VisibleSubscriptions(db);
             return db.Notifications.Where(n => n.UserId == userId &&
                 !(n.Type == "ALTERNATE" && n.Title == "Alternate invitation") &&
                 !(n.Type == "COVERAGE" && n.Title == "Coverage request received") &&
-                !(n.Type == "REQUEST" && n.Title == "New Service Request"));
+                !(n.Type == "REQUEST" && n.Title == "New Service Request") &&
+                !(n.Type == "PAYMENT" && n.Title == "Subscription cancelled") &&
+                !db.PaymentCycles.Any(c => c.PaymentCycleId == n.PaymentCycleId &&
+                    !visibleSubscriptions.Any(s => s.SubscriptionId == c.SubscriptionId)));
         }
 
-        private static string DisplayTitle(string type, string title)
+        private static string DisplayTitle(string type, string title, bool visitor)
         {
             // Older service-request alerts stored an emoji suffix, sometimes misencoded.
             return (type, title) switch
@@ -37,7 +40,23 @@ namespace fyp2.Controllers
                     => "Service Request Accepted!",
                 ("REQUEST", "Service Request Rejected \u274C" or "Service Request Rejected \u00E2\u009D\u0152")
                     => "Service Request Rejected",
+                ("ALTERNATE", "Alternate invitation update") when visitor => "Coworker invitation update",
                 _ => title
+            };
+        }
+
+        private static string DisplayMessage(NotificationEntity notification, bool visitor)
+        {
+            if (notification.Type != "ALTERNATE") return notification.Message;
+            return notification.Title switch
+            {
+                "Alternate invitation update" when visitor =>
+                    notification.Message.Replace(" your alternate invitation.", " your coworker invitation."),
+                "Resident Out of Station Notice" =>
+                    notification.Message.Replace(" is out of station (ALTERNATE).", " is out of station."),
+                "Provider Out of Station Notice" =>
+                    notification.Message.Replace("Covered by colleague ", "Covered by coworker "),
+                _ => notification.Message
             };
         }
 
@@ -47,15 +66,19 @@ namespace fyp2.Controllers
         {
             try
             {
+                bool visitor = db.Users.Any(u => u.UserId == userId && u.Role == "PROVIDER");
                 var notifications = UserAlerts(userId)
                     .OrderByDescending(n => n.NotificationId)
                     .Select(n => new
                     {
                         n.NotificationId,
                         n.UserId,
-                        Title = DisplayTitle(n.Type, n.Title),
-                        n.Message,
+                        Title = DisplayTitle(n.Type, n.Title, visitor),
+                        Message = DisplayMessage(n, visitor),
                         n.Type,
+                        n.PaymentCycleId,
+                        PaymentStatus = db.PaymentCycles.Where(c => c.PaymentCycleId == n.PaymentCycleId)
+                            .Select(c => c.Status).FirstOrDefault(),
                         n.IsRead,
                         n.CreatedAt
                     })

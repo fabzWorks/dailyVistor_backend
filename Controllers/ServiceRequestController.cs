@@ -300,21 +300,19 @@ namespace fyp2.Controllers
                 int providerId = req.ProviderId;
                 var groups = ScheduleLogic.GroupsOfSubscription(req.SelectedDays, req.FromTime.ToString(), req.ToTime.ToString(), req.GroupsJson);
 
-                // Capacity: ek ghante mein max 6 residents (provider ki dusri ACTIVE subscriptions ke saath)
                 var shifts = Helpers.ShiftWindows(db, providerId);
-                var existing = ExistingGroups(db, providerId);
-
-                var (hasRoom, _) = ScheduleLogic.CheckCapacity(groups, existing, shifts);
-                if (!hasRoom)
+                string? problem = ShiftCoverageProblem(shifts, groups);
+                if (problem != null)
                 {
-                    return BadRequest(new
-                    {
-                        message = "Cannot accept request. You have reached the maximum capacity of 6 residents for this 1-hour time slot (10 mins per resident)."
-                    });
+                    return BadRequest(new { message = problem });
                 }
 
-                // Daily rate = provider ki apni price list x resident ne jo mangwaya
-                // (price na ho to rate 0 rehta hai, app "price not set" dikhati hai)
+                var (hasRoom, _) = ScheduleLogic.CheckCapacity(groups, shifts, ExistingGroups(db, providerId));
+                if (!hasRoom)
+                {
+                    return BadRequest(new { message = "Cannot accept request. The selected time is fully booked (maximum 6 residents per hour)." });
+                }
+
                 var prices = Helpers.PriceMap(db, providerId);
                 var (monthly, dailyRate, _) = ScheduleLogic.Estimate(groups, prices, req.StartDate);
 
@@ -468,40 +466,46 @@ namespace fyp2.Controllers
         private static string? ValidateAgainstProvider(AppDbContext db, int providerId, string serviceName, List<RequestGroup> groups)
         {
             var shifts = Helpers.ShiftWindows(db, providerId);
+            string? scheduleProblem = ShiftCoverageProblem(shifts, groups);
+            if (scheduleProblem != null) return scheduleProblem;
+
             var prices = Helpers.PriceMap(db, providerId);
-            bool garbage = ScheduleLogic.IsGarbageService(serviceName);
-
-            foreach (var g in groups)
+            if (!ScheduleLogic.IsGarbageService(serviceName))
             {
-                ScheduleLogic.TryParseTime(g.From, out var f);
-                ScheduleLogic.TryParseTime(g.To, out var t);
-
-                foreach (var day in g.Days)
+                foreach (var item in groups.SelectMany(group => group.Items))
                 {
-                    if (!ScheduleLogic.ShiftsCover(shifts, day, f, t))
+                    if (!prices.ContainsKey(ScheduleLogic.NormalizeProduct(item.ProductName)))
                     {
-                        return $"This provider does not work on {ScheduleLogic.FullDayName(day)} between {g.From.Substring(0, 5)} and {g.To.Substring(0, 5)}.";
-                    }
-                }
-
-                if (!garbage)
-                {
-                    foreach (var item in g.Items)
-                    {
-                        if (!prices.ContainsKey(ScheduleLogic.NormalizeProduct(item.ProductName)))
-                        {
-                            return $"This provider does not sell {item.ProductName}.";
-                        }
+                        return $"This provider does not sell {item.ProductName}.";
                     }
                 }
             }
 
             var existing = ExistingGroups(db, providerId);
-            var (ok, _) = ScheduleLogic.CheckCapacity(groups, existing, shifts);
+            var (ok, _) = ScheduleLogic.CheckCapacity(groups, shifts, existing);
 
             if (!ok)
             {
                 return "This provider is fully booked for the selected time (maximum 6 residents per hour).";
+            }
+
+            return null;
+        }
+
+        private static string? ShiftCoverageProblem(IReadOnlyCollection<ShiftWindow> shifts, IEnumerable<RequestGroup> groups)
+        {
+            foreach (var group in groups)
+            {
+                ScheduleLogic.TryParseTime(group.From, out var from);
+                ScheduleLogic.TryParseTime(group.To, out var to);
+
+                foreach (var day in group.Days)
+                {
+                    if (!ScheduleLogic.HasWorkingOverlap(shifts, day, from, to))
+                    {
+                        return $"The provider has no working hours during the requested window on {ScheduleLogic.FullDayName(day)} ({group.From[..5]}–{group.To[..5]}).";
+                    }
+                }
             }
 
             return null;

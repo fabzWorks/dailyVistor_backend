@@ -21,6 +21,22 @@ namespace fyp2.Data
                 await AddColumn(conn, "Attendance", "resident_note", "VARCHAR(500) NULL");
                 await AddColumn(conn, "Attendance", "near_notified_at", "DATETIME NULL");
                 await AddColumn(conn, "Attendance", "arrived_at", "DATETIME NULL");
+                await AddColumn(conn, "Subscription", "cancellation_requested_at", "DATETIME NULL");
+                await AddColumn(conn, "Notification", "payment_cycle_id", "INT NULL");
+                await conn.ExecuteAsync(@"CREATE TABLE IF NOT EXISTS PaymentCycle (
+                    payment_cycle_id INT AUTO_INCREMENT PRIMARY KEY,
+                    subscription_id INT NOT NULL,
+                    period_start DATE NOT NULL,
+                    period_end DATE NOT NULL,
+                    present_days INT NOT NULL,
+                    total_amount DECIMAL(10,2) NOT NULL,
+                    status ENUM('DUE','PENDING','PAID') NOT NULL,
+                    is_final TINYINT(1) NOT NULL DEFAULT 0,
+                    paid_at DATETIME NULL,
+                    UNIQUE KEY uk_payment_cycle_start (subscription_id, period_start),
+                    CONSTRAINT fk_payment_cycle_subscription FOREIGN KEY (subscription_id)
+                        REFERENCES Subscription(subscription_id) ON DELETE CASCADE
+                ) ENGINE=InnoDB");
 
                 try
                 {

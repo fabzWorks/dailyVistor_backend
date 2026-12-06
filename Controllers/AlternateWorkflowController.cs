@@ -12,6 +12,9 @@ namespace fyp2.Controllers
     public class AlternateWorkflowController : ControllerBase
     {
         private readonly AppDbContext db;
+        private const string SearchRadiusError = "Search radius must be between 0.01 and 500 km.";
+
+        private static bool ValidSearchRadius(double radiusKm) => radiusKm >= 0.01 && radiusKm <= 500;
 
         public AlternateWorkflowController(AppDbContext context)
         {
@@ -22,11 +25,14 @@ namespace fyp2.Controllers
         // GET /alternate-workflow/nearby-providers/1   -> provider ke qareeb doosre providers
         // ------------------------------------------------------------------------------------
         [HttpGet("nearby-providers/{userId:int}")]
-        public IActionResult NearbyProviders(int userId)
+        public IActionResult NearbyProviders(int userId, [FromQuery] double? radiusKm = null)
         {
+            if (radiusKm.HasValue && !ValidSearchRadius(radiusKm.Value))
+                return BadRequest(new { message = SearchRadiusError });
+
             try
             {
-                return Ok(Helpers.NearbyProvidersForAlternate(db, userId));
+                return Ok(Helpers.NearbyProvidersForAlternate(db, userId, radiusKm));
             }
             catch (Exception ex)
             {
@@ -35,16 +41,19 @@ namespace fyp2.Controllers
         }
 
         // ------------------------------------------------------------------------------------
-        // GET /alternate-workflow/nearby/1?radiusKm=5   -> resident ke shehar ke doosre residents (radius ke andar)
+        // GET /alternate-workflow/nearby/1?radiusKm=5   -> residents within the selected radius
         // ------------------------------------------------------------------------------------
         [HttpGet("nearby/{userId:int}")]
         public IActionResult Nearby(int userId, [FromQuery] double radiusKm = 5)
         {
+            if (!ValidSearchRadius(radiusKm))
+                return BadRequest(new { message = SearchRadiusError });
+
             try
             {
                 var myAddress = Helpers.LatestAddress(db, userId);
 
-                if (myAddress == null || myAddress.City == null)
+                if (myAddress == null || (myAddress.Latitude == 0 && myAddress.Longitude == 0))
                 {
                     return Ok(new List<object>());
                 }
@@ -66,20 +75,14 @@ namespace fyp2.Controllers
 
                 foreach (var resident in residents)
                 {
-                    if (!addresses.TryGetValue(resident.UserId, out var address))
+                    if (!addresses.TryGetValue(resident.UserId, out var address) || (address.Latitude == 0 && address.Longitude == 0))
                     {
                         continue;
                     }
 
-                    // sirf apne hi shehar ke log
-                    if (!string.Equals(address.City, myAddress.City, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    double distance = Math.Round(Helpers.DistanceKm(
+                    double distance = Helpers.DistanceKm(
                         (double)myAddress.Latitude, (double)myAddress.Longitude,
-                        (double)address.Latitude, (double)address.Longitude), 2);
+                        (double)address.Latitude, (double)address.Longitude);
 
                     if (distance > radiusKm)
                     {
@@ -95,7 +98,7 @@ namespace fyp2.Controllers
                         Phone = resident.ContactNo,
                         Address = Helpers.JoinAddress(address),
                         InvitationStatus = invitation?.Status,
-                        DistanceKm = distance
+                        DistanceKm = Math.Round(distance, 2)
                     });
                 }
 
@@ -114,6 +117,9 @@ namespace fyp2.Controllers
         [HttpPost("invitations")]
         public IActionResult Invite([FromBody] InviteRequest request)
         {
+            if (request.RadiusKm.HasValue && !ValidSearchRadius(request.RadiusKm.Value))
+                return BadRequest(new { message = SearchRadiusError });
+
             if (request.RequesterId == request.InviteeId)
             {
                 return BadRequest(new { message = "You cannot invite yourself." });
@@ -132,14 +138,25 @@ namespace fyp2.Controllers
                     return BadRequest(new { message = "Both accounts must be registered users with the same role (resident-resident or provider-provider)." });
                 }
 
-                // 2. Provider ho to doosra provider radius ke andar hona chahiye
                 if (roles[0] == "PROVIDER")
                 {
-                    var nearby = Helpers.NearbyProvidersForAlternate(db, request.RequesterId);
+                    var nearby = Helpers.NearbyProvidersForAlternate(db, request.RequesterId, request.RadiusKm, request.InviteeId);
 
-                    if (!nearby.Any(p => p.UserId == request.InviteeId))
+                    if (nearby.Count == 0)
                     {
-                        return BadRequest(new { message = "This provider is outside your service radius." });
+                        return BadRequest(new { message = "This provider needs a saved location within your search radius." });
+                    }
+                }
+                else if (request.RadiusKm is double radiusKm)
+                {
+                    var address = Helpers.LatestAddress(db, request.RequesterId);
+                    var candidate = Helpers.LatestAddress(db, request.InviteeId);
+                    if (address == null || candidate == null || (address.Latitude == 0 && address.Longitude == 0) ||
+                        (candidate.Latitude == 0 && candidate.Longitude == 0) ||
+                        Helpers.DistanceKm((double)address.Latitude, (double)address.Longitude,
+                            (double)candidate.Latitude, (double)candidate.Longitude) > radiusKm)
+                    {
+                        return BadRequest(new { message = "This resident needs a saved location within your search radius." });
                     }
                 }
 
@@ -397,6 +414,7 @@ namespace fyp2.Controllers
     {
         public int RequesterId { get; set; }
         public int InviteeId { get; set; }
+        public double? RadiusKm { get; set; }
     }
 
     public class InvitationResponseRequest

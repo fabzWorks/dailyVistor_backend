@@ -49,6 +49,9 @@ namespace fyp2.Models
         [Column("status")]
         public string Status { get; set; } = "ACTIVE";
 
+        [Column("cancellation_requested_at")]
+        public DateTime? CancellationRequestedAt { get; set; }
+
         [Column("created_at")] [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
         public DateTime? CreatedAt { get; set; }
     }
