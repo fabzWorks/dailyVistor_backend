@@ -17,78 +17,107 @@ namespace fyp2.Controllers
         }
 
         [HttpGet("{residentId:int}/neighbours")]
-        public async Task<IActionResult> GetNeighbours(int residentId, int? radiusMeters = null)
+        public async Task<IActionResult> Neighbours(int residentId, int? radiusMeters = null)
         {
             var resident = await db.Users
-                .FirstOrDefaultAsync(u => u.UserId == residentId && u.Role == "RESIDENT");
+                .FirstOrDefaultAsync(u => u.UserId == residentId);
 
             if (resident == null)
+            {
                 return NotFound("Resident not found");
+            }
 
-            var home = await db.Addresses
-                .Where(a => a.UserId == residentId)
-                .OrderByDescending(a => a.AddressId)
-                .FirstOrDefaultAsync();
+            var residentAddress = await db.Addresses
+                .FirstOrDefaultAsync(a => a.UserId == residentId);
 
-            if (home == null)
-                return NotFound("Address not found");
+            if (residentAddress == null)
+            {
+                return NotFound("Resident address not found");
+            }
 
-            int radius = radiusMeters ?? resident.AlertRadiusMeters;
+            // Method 1: LINQ JOIN (Short Method)
 
-            var users = await db.Users
+            var neighbourDetails = await db.Users
+                .Where(u => u.Role == "RESIDENT" && u.UserId != residentId)
+                .Join(db.Addresses,
+                    user => user.UserId,
+                    address => address.UserId,
+                    (user, address) => new
+                    {
+                        userId = user.UserId,
+                        name = user.UserName,
+                        email = user.UserEmail,
+                        contact = user.ContactNo,
+
+                        addressId = address.AddressId,
+                        latitude = address.Latitude,
+                        longitude = address.Longitude,
+                        country = address.Country,
+                        province = address.Province,
+                        city = address.City,
+                        area = address.Area,
+                        addressLine = address.AddressLine
+                    })
+                .ToListAsync();
+
+            /*
+            // Method 2: FOREACH (Simple Method)
+
+            var neighbours = await db.Users
                 .Where(u => u.Role == "RESIDENT" && u.UserId != residentId)
                 .ToListAsync();
 
-            var neighbours = new List<object>();
+            var neighbourDetails = new List<object>();
 
-            foreach (var user in users)
+            foreach (var user in neighbours)
             {
                 var address = await db.Addresses
-                    .Where(a => a.UserId == user.UserId)
-                    .OrderByDescending(a => a.AddressId)
-                    .FirstOrDefaultAsync();
+                    .FirstOrDefaultAsync(a => a.UserId == user.UserId);
 
-                if (address == null) continue;
-
-                double distance = CalculateDistance(
-                    (double)home.Latitude, (double)home.Longitude,
-                    (double)address.Latitude, (double)address.Longitude);
-
-                if (distance <= radius)
+                if (address == null)
                 {
-                    neighbours.Add(new
-                    {
-                        user.UserId,
-                        user.UserName,
-                        user.ContactNo,
-                        address.Latitude,
-                        address.Longitude,
-                        DistanceMeters = Math.Round(distance, 2)
-                    });
+                    continue;
                 }
+
+                neighbourDetails.Add(new
+                {
+                    userId = user.UserId,
+                    name = user.UserName,
+                    email = user.UserEmail,
+                    contact = user.ContactNo,
+
+                    addressId = address.AddressId,
+                    latitude = address.Latitude,
+                    longitude = address.Longitude,
+                    country = address.Country,
+                    province = address.Province,
+                    city = address.City,
+                    area = address.Area,
+                    addressLine = address.AddressLine
+                });
             }
+            */
 
             return Ok(new
             {
-                residentId,
-                residentName = resident.UserName,
-                radiusMeters = radius,
-                totalNeighbours = neighbours.Count,
-                neighbours
+                residentId = resident.UserId,
+                name = resident.UserName,
+                email = resident.UserEmail,
+                contact = resident.ContactNo,
+                role = resident.Role,
+
+                addressId = residentAddress.AddressId,
+                latitude = residentAddress.Latitude,
+                longitude = residentAddress.Longitude,
+                country = residentAddress.Country,
+                province = residentAddress.Province,
+                city = residentAddress.City,
+                area = residentAddress.Area,
+                addressLine = residentAddress.AddressLine,
+
+                totalNeighbours = neighbourDetails.Count,
+                neighbours = neighbourDetails
             });
-        }
-
-        private double CalculateDistance(double lat1, double lon1, double lat2, double lon2)
-        {
-            double dLat = (lat2 - lat1) * Math.PI / 180;
-            double dLon = (lon2 - lon1) * Math.PI / 180;
-
-            double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
-                Math.Cos(lat1 * Math.PI / 180) *
-                Math.Cos(lat2 * Math.PI / 180) *
-                Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
-
-            return 6371000 * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
         }
     }
 }
