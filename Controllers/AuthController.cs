@@ -1,35 +1,58 @@
+// Login aur signup request read karke user account verify ya create karta hai.
+
+// 🎓 BEGINNER GUIDE — CONTROLLER: AuthController.cs
+// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
+// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
+
+using Microsoft.EntityFrameworkCore;
+using fyp2.Data;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
 using System.Text.Json;
 
 namespace fyp2.Controllers
 {
+    // 🔐 AUTH CONTROLLER (/api/auth)
+    // Manages user registration, sign in, role detection, and session initialization
     [ApiController]
     [Route("api/[controller]")]
     public class AuthController : ControllerBase
     {
-        private readonly UserRepository _userRepo;
-        private readonly AddressRepository _addressRepo;
-        private readonly ServiceProviderRepository _providerRepo;
-        private readonly ServiceRepository _serviceRepo;
+        private readonly UserController _userController;
+        private readonly AddressController _addressController;
+        private readonly ServiceProviderController _providerController;
+        private readonly AppDbContext _context;
 
+        // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_AUTH_CONTROLLER
         public AuthController(
-            UserRepository userRepo,
-            AddressRepository addressRepo,
-            ServiceProviderRepository providerRepo,
-            ServiceRepository serviceRepo)
+            UserController userController,
+            AddressController addressController,
+            ServiceProviderController providerController,
+            AppDbContext context)
         {
-            _userRepo = userRepo;
-            _addressRepo = addressRepo;
-            _providerRepo = providerRepo;
-            _serviceRepo = serviceRepo;
+            _userController = userController;
+            _addressController = addressController;
+            _providerController = providerController;
+            _context = context;
         }
+        // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_AUTH_CONTROLLER
 
+        // 📌 ENDPOINT 1: Register / Sign up a new Resident or Visitor
+        // 🔗 ROUTES: POST /api/auth/register, POST /api/residents/signup, POST /api/visitors/signup
+        // 📥 INPUT: JSON body with userName, userEmail, userPassword, role, contactNo, coordinates
+        // 💾 DATABASE:
+        //      1. INSERT into User table
+        //      2. If coordinates provided -> INSERT into Address table
+        //      3. If role is PROVIDER -> INSERT into ServiceProvider table
+        // 📤 OUTPUT: 200 OK with new userId, token, and user profile
+        // 📱 USED IN SCREEN: Register Screen (RegisterView)
+        // SEARCH ID: AUTH_SIGNUP
         [HttpPost("register")]
         [HttpPost("/api/residents/signup")]
         [HttpPost("/api/visitors/signup")]
+        // Signup ke JSON se form values leta hai aur role ke hisaab se account setup karta hai.
         public async Task<IActionResult> Register([FromBody] JsonElement body)
         {
+            // 1. Read input values safely
             string userName = GetString(body, "userName", "name", "fullName");
             string userEmail = GetString(body, "userEmail", "email");
             string userPassword = GetString(body, "userPassword", "password");
@@ -42,21 +65,32 @@ namespace fyp2.Controllers
 
             string contactNo = GetString(body, "contactNo", "phone");
             string gender = GetString(body, "gender");
+            string userImage = GetString(body, "userImage");
 
+            // SEARCH ID: AUTH_SIGNUP_REQUEST_VALIDATION
+            // RELATED SEARCH ID: AUTH_SIGNUP
             if (string.IsNullOrWhiteSpace(userEmail) || string.IsNullOrWhiteSpace(userPassword))
             {
                 return BadRequest(new { message = "Email and password are required." });
             }
+            // SEARCH ID: AUTH_SIGNUP_REQUEST_VALIDATION
+            // RELATED SEARCH ID: AUTH_SIGNUP
 
-            var existingUser = await _userRepo.GetUserByEmail(userEmail);
-            if (existingUser != null)
+            // 2. Check if email already exists
+            bool emailExists = await _context.Users.AnyAsync(u => u.UserEmail == userEmail);
+            if (emailExists)
             {
                 return BadRequest(new { message = "Email already registered." });
             }
 
-            int userId = await _userRepo.CreateUser(userName, userEmail, userPassword, role, gender, contactNo);
+            // 3. Save user to database
+            // SEARCH ID: AUTH_SIGNUP_USER_INSERT
+            // RELATED SEARCH ID: AUTH_SIGNUP
+            int userId = await _userController.CreateUser(userName, userEmail, userPassword, role, gender, contactNo, userImage);
+            // SEARCH ID: AUTH_SIGNUP_USER_INSERT
+            // RELATED SEARCH ID: AUTH_SIGNUP
 
-            // Optional Address
+            // 4. Save optional initial address if coordinates sent
             if (body.TryGetProperty("latitude", out var latProp) && body.TryGetProperty("longitude", out var lonProp))
             {
                 decimal lat = latProp.GetDecimal();
@@ -66,10 +100,10 @@ namespace fyp2.Controllers
                 string city = GetString(body, "city");
                 string area = GetString(body, "area");
                 string addressLine = GetString(body, "addressLine", "address");
-                await _addressRepo.Create(userId, lat, lon, country, province, city, area, "Home", addressLine);
+                await _addressController.InsertAddress(userId, lat, lon, country, province, city, area, "Home", addressLine);
             }
 
-            // Optional Provider entry
+            // 5. If provider role, create initial ServiceProvider profile
             if (role == "PROVIDER")
             {
                 int serviceId = 1;
@@ -82,9 +116,10 @@ namespace fyp2.Controllers
                 {
                     radius = radProp.GetInt32();
                 }
-                await _providerRepo.Create(userId, radius, serviceId);
+                await _providerController.InsertServiceProvider(userId, radius, serviceId);
             }
 
+            // 6. Return response
             return Ok(new
             {
                 message = "Account created successfully!",
@@ -95,10 +130,19 @@ namespace fyp2.Controllers
                 role
             });
         }
+        // SEARCH ID: AUTH_SIGNUP
 
+        // 📌 ENDPOINT 2: User Login (Resident or Visitor)
+        // 🔗 ROUTES: POST /api/auth/login, POST /api/residents/login, POST /api/visitors/login
+        // 📥 INPUT: JSON body with email and password
+        // 💾 DATABASE: SELECT from User WHERE user_email = @email AND user_password = @password
+        // 📤 OUTPUT: 200 OK with user object, token, and role (or 401 Unauthorized)
+        // 📱 USED IN SCREEN: Login Screen (LoginView) & Landing Quick Demo (LandingView)
+        // SEARCH ID: AUTH_LOGIN
         [HttpPost("login")]
         [HttpPost("/api/residents/login")]
         [HttpPost("/api/visitors/login")]
+        // Email aur password verify karke session ke liye user ki fields aur role return karta hai.
         public async Task<IActionResult> Login([FromBody] JsonElement body)
         {
             string email = GetString(body, "email", "userEmail");
@@ -109,22 +153,31 @@ namespace fyp2.Controllers
                 return BadRequest(new { message = "Please enter email and password" });
             }
 
-            var user = await _userRepo.Login(email, password);
+            // Query database for matching user
+            var user = await _context.Users
+                .Where(u => u.UserEmail == email && u.UserPassword == password)
+                .Select(u => new
+                {
+                    u.UserId,
+                    u.UserEmail,
+                    u.UserName,
+                    u.Role,
+                    u.Gender,
+                    u.ContactNo,
+                    u.UserImage,
+                    u.AlertRadiusMeters
+                })
+                .FirstOrDefaultAsync();
             if (user == null)
             {
                 return Unauthorized(new { message = "Invalid email or password" });
             }
 
-            int userId = (int)user.user_id;
-            string userEmail = (string)user.user_email;
-            string role = (string)user.role;
-            string name = (string)user.user_name;
-            int alertRadiusMeters = 200;
-            try {
-                if (user.alert_radius_meters != null) {
-                    alertRadiusMeters = (int)user.alert_radius_meters;
-                }
-            } catch {}
+            int userId = user.UserId;
+            string userEmail = user.UserEmail;
+            string role = user.Role;
+            string name = user.UserName;
+            int alertRadiusMeters = user.AlertRadiusMeters ?? 200;
 
             return Ok(new
             {
@@ -141,13 +194,17 @@ namespace fyp2.Controllers
                     userName = name,
                     userEmail = userEmail,
                     role,
-                    gender = user.gender,
-                    contactNo = user.contact_no,
+                    gender = user.Gender,
+                    contactNo = user.ContactNo,
+                    userImage = user.UserImage,
                     alertRadiusMeters
                 }
             });
         }
+        // SEARCH ID: AUTH_LOGIN
 
+        // 🛠️ HELPER FUNCTION: Read string parameter safely from JSON
+        // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_GET_STRING
         private static string GetString(JsonElement body, params string[] names)
         {
             foreach (var n in names)
@@ -159,5 +216,6 @@ namespace fyp2.Controllers
             }
             return "";
         }
+        // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_GET_STRING
     }
 }

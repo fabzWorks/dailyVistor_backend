@@ -1,172 +1,151 @@
+// User profile parhne aur edit karne ke API routes.
+
+// 🎓 BEGINNER GUIDE — CONTROLLER: UserController.cs
+// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
+// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
+
+using Microsoft.EntityFrameworkCore;
+using fyp2.Models;
+using fyp2.Data;
 using Microsoft.AspNetCore.Mvc;
-using fyp2.Repositories;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace fyp2.Controllers
 {
+    // 👤 USER CONTROLLER (/api/user)
+    // Endpoints for user profiles, settings, and proximity alert radius
     [ApiController]
     [Route("api/[controller]")]
-    public class UserController : ControllerBase
+    public partial class UserController : ControllerBase
     {
-        private readonly UserRepository _userRepo;
 
-        public UserController(UserRepository userRepo)
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_USER_CONTROLLER
+        private readonly AppDbContext _context;
+
+        public UserController(AppDbContext context)
         {
-            _userRepo = userRepo;
+            _context = context;
         }
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_USER_CONTROLLER
 
+        // 📌 ENDPOINT 1: Create a user
+        // 🔗 ROUTE: POST /api/user
+        // 📥 INPUT: userName, userEmail, userPassword, role
+        // 💾 DATABASE: INSERT into User table
+        // 📤 OUTPUT: 201 Created with userId
+        // 📱 USED IN SCREEN: Register Screen (RegisterView)
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_CREATE
         [HttpPost]
-        public async Task<IActionResult> Create(string userName, string userEmail, string userPassword, string role = "RESIDENT", string? gender = null, string? contactNo = null)
+        public async Task<IActionResult> Create(string userName, string userEmail, string userPassword, string role = "RESIDENT", string? gender = null, string? contactNo = null, string? userImage = null)
         {
             if (string.IsNullOrWhiteSpace(userEmail) || string.IsNullOrWhiteSpace(userPassword))
             {
                 return BadRequest(new { message = "Email and password are required." });
             }
 
-            var existingUser = await _userRepo.GetUserByEmail(userEmail);
-            if (existingUser != null)
+            bool emailExists = await _context.Users.AnyAsync(u => u.UserEmail == userEmail);
+            if (emailExists)
             {
                 return BadRequest(new { message = "Email already registered." });
             }
 
-            int id = await _userRepo.CreateUser(userName, userEmail, userPassword, role, gender, contactNo);
+            int id = await CreateUser(userName, userEmail, userPassword, role, gender, contactNo, userImage);
             return CreatedAtAction(nameof(GetById), new { id }, new { message = "User created successfully", userId = id });
         }
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_CREATE
 
+        // 📌 ENDPOINT 2: Get all users
+        // 🔗 ROUTE: GET /api/user
+        // 📥 INPUT: None
+        // 💾 DATABASE: SELECT * FROM User
+        // 📤 OUTPUT: List of user profiles
+        // 📱 USED IN SCREEN: Resident Profile -> Add Neighbor & Visitor Profile -> Find Nearby Co-workers (ResidentProfileView, VisitorProfileView)
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_GET_ALL
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
-            var users = await _userRepo.GetAllUsers();
+            var users = await _context.Users
+                .OrderBy(u => u.UserId)
+                .Select(u => new
+                {
+                    user_id = u.UserId,
+                    user_name = u.UserName,
+                    user_email = u.UserEmail,
+                    gender = u.Gender,
+                    contact_no = u.ContactNo,
+                    role = u.Role,
+                    user_image = u.UserImage,
+                    alert_radius_meters = u.AlertRadiusMeters,
+                    created_at = u.CreatedAt
+                })
+                .ToListAsync();
             return Ok(users);
         }
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_GET_ALL
 
+        // 📌 ENDPOINT 3: Get 1 user by ID
+        // 🔗 ROUTE: GET /api/user/{id}
+        // 📥 INPUT: id (user_id)
+        // 💾 DATABASE: SELECT FROM User WHERE user_id = @id
+        // 📤 OUTPUT: User profile or 404
+        // 📱 USED IN SCREEN: Resident Profile (ResidentProfileView) & Visitor Profile (VisitorProfileView)
+        // SEARCH ID: PROFILE_LOAD
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
-            var user = await _userRepo.GetUserById(id);
+            var user = await _context.Users
+                .Where(u => u.UserId == id)
+                .Select(u => new
+                {
+                    userId = u.UserId,
+                    userName = u.UserName,
+                    userEmail = u.UserEmail,
+                    role = u.Role,
+                    gender = u.Gender,
+                    contactNo = u.ContactNo,
+                    userImage = u.UserImage,
+                    alertRadiusMeters = u.AlertRadiusMeters ?? 200
+                })
+                .FirstOrDefaultAsync();
+
             if (user == null)
             {
                 return NotFound(new { message = $"User with ID {id} not found" });
             }
+
             return Ok(user);
         }
+        // SEARCH ID: PROFILE_LOAD
 
+        // 📌 ENDPOINT 4: Update basic user fields
+        // 🔗 ROUTE: PUT /api/user/{id}
+        // 📥 INPUT: id, userName, gender, contactNo, userImage
+        // 💾 DATABASE: UPDATE User table
+        // 📤 OUTPUT: Success message
+        // 📱 USED IN SCREEN: Edit Profile Screen (RegisterView isEditMode: true)
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_UPDATE
         [HttpPut("{id}")]
-        public async Task<IActionResult> Update(int id, string userName, string? gender = null, string? contactNo = null)
+        public async Task<IActionResult> Update(int id, string userName, string? gender = null, string? contactNo = null, string? userImage = null)
         {
-            var rows = await _userRepo.UpdateUser(id, userName, null, null, gender, contactNo);
+            var rows = await UpdateUser(id, userName, null, null, gender, contactNo, userImage);
             if (rows == 0)
             {
                 return NotFound(new { message = $"User with ID {id} not found" });
             }
             return Ok(new { message = "User updated successfully" });
         }
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_UPDATE
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Returns EVERYTHING the Edit Profile screen needs in one call:
-        //    the user (name, email, phone, gender), the saved address / map location and,
-        //    for a PROVIDER, the service radius, service and all shifts (with their days).
-        // 🔗 ROUTE: GET /api/user/{id}/profile
-        // 📤 RETURNS: { userId, name, email, gender, contactNo, role, address, provider, shifts }
-        // ========================================================================
-        [HttpGet("{id}/profile")]
-        public async Task<IActionResult> GetFullProfile(
-            int id,
-            [FromServices] AddressRepository addressRepo,
-            [FromServices] ServiceProviderRepository providerRepo,
-            [FromServices] ShiftRepository shiftRepo)
-        {
-            var user = await _userRepo.GetUserById(id);
-            if (user == null)
-            {
-                return NotFound(new { message = $"User with ID {id} not found" });
-            }
-
-            // newest saved address = the user's current location
-            object? address = null;
-            dynamic? addr = (await addressRepo.GetByUserId(id)).FirstOrDefault();
-            if (addr != null)
-            {
-                address = new
-                {
-                    addressId = (int)addr.AddressId,
-                    latitude = (decimal)addr.Latitude,
-                    longitude = (decimal)addr.Longitude,
-                    country = (string?)addr.Country,
-                    province = (string?)addr.Province,
-                    city = (string?)addr.City,
-                    area = (string?)addr.Area,
-                    addressLine = (string?)addr.AddressLine
-                };
-            }
-
-            object? provider = null;
-            var shifts = new List<object>();
-            var products = new List<object>();
-            if ((string)user.role == "PROVIDER")
-            {
-                dynamic? p = await providerRepo.GetByUserId(id);
-                if (p != null)
-                {
-                    int providerId = (int)p.ProviderId;
-                    provider = new
-                    {
-                        providerId,
-                        serviceId = (int)p.ServiceId,
-                        serviceName = (string)p.ServiceName,
-                        serviceRadiusKm = (int)p.ServiceRadiusKm,
-                        rating = Convert.ToDecimal(p.Rating)
-                    };
-
-                    foreach (var pr in await providerRepo.GetProductCatalog(providerId))
-                    {
-                        products.Add(new
-                        {
-                            productId = (int)pr.ProductId,
-                            productName = (string)pr.ProductName,
-                            unit = (string)pr.Unit,
-                            language = (string?)pr.Language,
-                            offered = Convert.ToInt32(pr.Offered) == 1,
-                            price = pr.Price == null ? (decimal?)null : Convert.ToDecimal(pr.Price)
-                        });
-                    }
-
-                    foreach (var s in await shiftRepo.GetByProviderId(providerId))
-                    {
-                        shifts.Add(new
-                        {
-                            shiftId = (int)s.ShiftId,
-                            label = (string?)s.Label,
-                            startTime = ((TimeSpan)s.StartTime).ToString(@"hh\:mm"),
-                            endTime = ((TimeSpan)s.EndTime).ToString(@"hh\:mm"),
-                            days = (string)s.Days
-                        });
-                    }
-                }
-            }
-
-            return Ok(new
-            {
-                userId = (int)user.user_id,
-                name = (string)user.user_name,
-                email = (string)user.user_email,
-                gender = (string?)user.gender,
-                contactNo = (string?)user.contact_no,
-                role = (string)user.role,
-                address,
-                provider,
-                shifts,
-                products
-            });
-        }
-
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Updates user profile, address, and provider details.
+        // 📌 ENDPOINT 5: Update full profile (User + Address + Provider info)
         // 🔗 ROUTE: PUT /api/user/{id}/profile
-        // 📥 INPUTS: userName, userEmail, userPassword, gender, contactNo, addressLine, city, area, latitude, longitude, serviceId, serviceRadiusKm.
-        //            Everything except userName is optional: what is NOT sent stays as it was.
-        // 💾 SAVES: Updates User, Address, and ServiceProvider tables in MySQL.
-        // 📤 RETURNS: Updated user and success message.
-        // ========================================================================
+        // 📥 INPUT: id, name, email, password, gender, contactNo, address details, GPS coordinates
+        // 💾 DATABASE:
+        //    1. Updates User table
+        //    2. Upserts Address table
+        //    3. Updates ServiceProvider table (if provider)
+        // 📤 OUTPUT: Updated profile object
+        // 📱 USED IN SCREEN: Edit Profile & Change Location (RegisterView, ResidentProfileView, VisitorProfileView)
+        // SEARCH ID: PROFILE_EDIT
         [HttpPut("{id}/profile")]
         public async Task<IActionResult> UpdateFullProfile(
             int id,
@@ -184,134 +163,164 @@ namespace fyp2.Controllers
             decimal? longitude = null,
             int? serviceId = null,
             int? serviceRadiusKm = null,
-            [FromServices] AddressRepository? addressRepo = null,
-            [FromServices] ServiceProviderRepository? providerRepo = null)
+            [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ProfileCredentials? credentials = null,
+            [FromServices] AddressController? addressController = null,
+            [FromServices] ServiceProviderController? providerController = null)
         {
-            // ---- 1. Check everything BEFORE saving anything (so a bad value never saves half the profile) ----
-            if (string.IsNullOrWhiteSpace(userName))
+            if (credentials?.NewPassword is { } newPassword)
             {
-                return BadRequest(new { message = "Name is required." });
+                if (newPassword.Length < 6 || string.IsNullOrWhiteSpace(newPassword))
+                    return BadRequest(new { message = "New password must be at least 6 characters long." });
+                userPassword = newPassword;
             }
 
-            var current = await _userRepo.GetUserById(id);
-            if (current == null)
-            {
-                return NotFound(new { message = $"User with ID {id} not found" });
-            }
+            // 1. Update User table
+            await UpdateUser(id, userName, userEmail, userPassword, gender, contactNo);
 
-            if (string.IsNullOrWhiteSpace(userEmail))
+            // 2. Update Address if coordinates or addressLine/area are provided
+            if (addressController != null && (latitude.HasValue || !string.IsNullOrWhiteSpace(area) || !string.IsNullOrWhiteSpace(addressLine)))
             {
-                userEmail = null;                       // not sent -> keep the old email
-            }
-            else
-            {
-                userEmail = userEmail.Trim();
-                var sameEmail = await _userRepo.GetUserByEmail(userEmail);
-                if (sameEmail != null && (int)sameEmail.user_id != id)
-                {
-                    return BadRequest(new { message = "Email already registered." });
-                }
-            }
-
-            if (string.IsNullOrEmpty(userPassword))
-            {
-                userPassword = null;                    // not sent -> keep the old password
-            }
-            else if (userPassword.Length < 6)
-            {
-                return BadRequest(new { message = "Password must be at least 6 characters." });
-            }
-
-            if (serviceRadiusKm.HasValue && (serviceRadiusKm.Value < 1 || serviceRadiusKm.Value > 100))
-            {
-                return BadRequest(new { message = "Service radius must be between 1 and 100 km." });
-            }
-
-            // The service (milk / garbage / newspaper) is fixed at sign-up and can not be changed from the profile.
-            if (serviceId.HasValue && providerRepo != null)
-            {
-                dynamic? existing = await providerRepo.GetByUserId(id);
-                if (existing != null && serviceId.Value != (int)existing.ServiceId)
-                {
-                    return BadRequest(new { message = "The service of a provider can not be changed." });
-                }
-            }
-
-            // ---- 2. Update User table ----
-            await _userRepo.UpdateUser(id, userName.Trim(), userEmail, userPassword, gender, contactNo);
-
-            // ---- 3. Update Address (the map location). Anything not sent keeps its old value. ----
-            if (addressRepo != null && (latitude.HasValue || longitude.HasValue
-                || !string.IsNullOrWhiteSpace(area) || !string.IsNullOrWhiteSpace(addressLine) || !string.IsNullOrWhiteSpace(city)))
-            {
-                dynamic? old = (await addressRepo.GetByUserId(id)).FirstOrDefault();
-                decimal lat = latitude ?? (old != null ? (decimal)old.Latitude : 33.65411671m);
-                decimal lng = longitude ?? (old != null ? (decimal)old.Longitude : 73.08904356m);
-                string? oldCountry = old != null ? (string?)old.Country : null;
-                string? oldProvince = old != null ? (string?)old.Province : null;
-                string? oldCity = old != null ? (string?)old.City : null;
-                string? oldArea = old != null ? (string?)old.Area : null;
-                string? oldLine = old != null ? (string?)old.AddressLine : null;
-
-                await addressRepo.UpsertUserAddress(
+                decimal lat = latitude ?? 33.65411671m;
+                decimal lng = longitude ?? 73.08904356m;
+                await addressController.UpsertUserAddress(
                     id,
                     lat,
                     lng,
-                    country ?? oldCountry ?? "Pakistan",
-                    province ?? oldProvince ?? "Punjab",
-                    city ?? oldCity ?? "Islamabad",
-                    area ?? oldArea ?? "Islamabad",
+                    country ?? "Pakistan",
+                    province ?? "Punjab",
+                    city ?? "Islamabad",
+                    area ?? "Islamabad",
                     "Home",
-                    addressLine ?? oldLine ?? area
+                    addressLine ?? area
                 );
             }
 
-            // ---- 4. Update ServiceProvider. Only the sent value changes; the other one is kept. ----
-            if (providerRepo != null && (serviceId.HasValue || serviceRadiusKm.HasValue))
+            // 3. Update ServiceProvider if serviceId or serviceRadiusKm provided
+            if (providerController != null && (serviceId.HasValue || serviceRadiusKm.HasValue))
             {
-                dynamic? provider = await providerRepo.GetByUserId(id);
-                if (provider != null)
-                {
-                    int radius = serviceRadiusKm ?? (int)provider.ServiceRadiusKm;
-                    int sId = (int)provider.ServiceId;          // never changes
-                    await providerRepo.Update(id, radius, sId);
-                }
+                int radius = serviceRadiusKm ?? 5;
+                int sId = serviceId ?? 1;
+                await providerController.UpdateServiceProvider(id, radius, sId);
             }
 
-            var updatedUser = await _userRepo.GetUserById(id);
-            var updatedAddresses = addressRepo != null ? await addressRepo.GetByUserId(id) : null;
+            var updatedUser = await _context.Users.FirstOrDefaultAsync(u => u.UserId == id);
+            var primaryAddress = addressController == null
+                ? null
+                : await _context.Addresses
+                    .Where(a => a.UserId == id)
+                    .OrderByDescending(a => a.AddressId)
+                    .FirstOrDefaultAsync();
+
+            object? userObj = null;
+            if (updatedUser != null)
+            {
+                userObj = new
+                {
+                    userId = updatedUser.UserId,
+                    userName = updatedUser.UserName,
+                    userEmail = updatedUser.UserEmail,
+                    role = updatedUser.Role,
+                    gender = updatedUser.Gender,
+                    contactNo = updatedUser.ContactNo,
+                    userImage = updatedUser.UserImage,
+                    alertRadiusMeters = updatedUser.AlertRadiusMeters ?? 200
+                };
+            }
+
+            object? addressObj = null;
+            if (primaryAddress != null)
+            {
+                addressObj = new
+                {
+                    addressId = primaryAddress.AddressId,
+                    userId = primaryAddress.UserId,
+                    latitude = primaryAddress.Latitude,
+                    longitude = primaryAddress.Longitude,
+                    country = primaryAddress.Country,
+                    province = primaryAddress.Province,
+                    city = primaryAddress.City,
+                    area = primaryAddress.Area,
+                    locationType = primaryAddress.LocationType,
+                    addressLine = primaryAddress.AddressLine,
+                    createdAt = primaryAddress.CreatedAt?.ToString()
+                };
+            }
 
             return Ok(new
             {
                 message = "Profile updated successfully!",
-                user = updatedUser,
-                address = updatedAddresses != null ? ((IEnumerable<dynamic>)updatedAddresses).FirstOrDefault() : null
+                user = userObj,
+                address = addressObj
             });
         }
+        // SEARCH ID: PROFILE_EDIT
 
+        // 📌 ENDPOINT 6: Delete user
+        // 🔗 ROUTE: DELETE /api/user/{id}
+        // 📥 INPUT: id
+        // 💾 DATABASE: DELETE FROM User WHERE user_id = @id
+        // 📤 OUTPUT: Success message
+        // 📱 USED IN SCREEN: Admin / Account Deletion
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_DELETE
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var rows = await _userRepo.DeleteUser(id);
+            var rows = await _context.Users.Where(u => u.UserId == id).ExecuteDeleteAsync();
             if (rows == 0)
             {
                 return NotFound(new { message = $"User with ID {id} not found" });
             }
             return Ok(new { message = "User deleted successfully" });
         }
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_DELETE
 
-        // ========================================================================
-        // 📌 WHAT THIS ENDPOINT DOES: Updates the resident proximity alert radius.
+        // 📌 ENDPOINT 7: Update resident proximity alert radius
         // 🔗 ROUTE: PUT /api/user/{id}/radius?meters=200
-        // 📥 INPUTS: id, meters.
-        // 💾 SAVES: Updates alert_radius_meters in User table.
-        // 📤 RETURNS: Success message and new radius.
-        // ========================================================================
+        // 📥 INPUT: id, meters
+        // 💾 DATABASE: UPDATE User SET alert_radius_meters = @meters
+        // 📤 OUTPUT: Success message and new radius
+        // 📱 USED IN SCREEN: Resident Profile -> Proximity Alert Radius (ResidentProfileView)
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_UPDATE_RADIUS
         [HttpPut("{id}/radius")]
         public async Task<IActionResult> UpdateRadius(int id, int meters)
         {
-            await _userRepo.UpdateAlertRadius(id, meters);
+            await _context.Users.Where(u => u.UserId == id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.AlertRadiusMeters, meters));
             return Ok(new { message = "Alert radius updated successfully", radiusMeters = meters });
+        }
+        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_UPDATE_RADIUS
+
+        // 📌 FUNCTION 1: Create a new user account
+        // 📥 INPUT: userName, userEmail, userPassword, role ('RESIDENT'/'PROVIDER'), contactNo
+        // 💾 DATABASE: INSERT into User table
+        // 📤 OUTPUT: The newly generated user_id
+        // 📱 USED IN SCREEN: Register Screen (RegisterView)
+        internal async Task<int> CreateUser(string userName, string userEmail, string userPassword, string role, string? gender = null, string? contactNo = null, string? userImage = null)
+        {
+            var user = new UserProfile
+            {
+                UserName = userName, UserEmail = userEmail, UserPassword = userPassword,
+                Gender = gender, ContactNo = contactNo, Role = role, UserImage = userImage
+            };
+            _context.Users.Add(user);
+            await _context.SaveChangesAsync();
+            return user.UserId;
+        }
+
+        // 📌 FUNCTION 5: Update user profile fields
+        // 📥 INPUT: id, userName, userEmail, userPassword, gender, contactNo, userImage
+        // 💾 DATABASE: UPDATE User table
+        // 📤 OUTPUT: Rows affected (1)
+        private async Task<int> UpdateUser(int id, string userName, string? userEmail = null, string? userPassword = null, string? gender = null, string? contactNo = null, string? userImage = null)
+        {
+            return await _context.Users.Where(u => u.UserId == id)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(u => u.UserName, userName)
+                    .SetProperty(u => u.UserEmail, u => userEmail ?? u.UserEmail)
+                    .SetProperty(u => u.UserPassword, u => userPassword != null && userPassword != "" ? userPassword : u.UserPassword)
+                    .SetProperty(u => u.Gender, u => gender ?? u.Gender)
+                    .SetProperty(u => u.ContactNo, u => contactNo ?? u.ContactNo)
+                    .SetProperty(u => u.UserImage, u => userImage ?? u.UserImage));
         }
     }
 }
