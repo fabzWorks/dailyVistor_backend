@@ -1,20 +1,4 @@
-// =====================================================
-// FILE: SubscriptionController.PlanChanges.cs
-// PURPOSE: Selected subscription end karne ke liye status aur payment checks istemal karo. Subscription ke stored products, daily rate ya schedule par plan update ya approval flows chalao.
-// SCREEN / FEATURE: Cancel subscription, Edit subscription plan
-// PARENT / CALLER: SubscriptionController.cs, Program.cs dependency injection
-// RELATED FRONTEND: SubscriptionPayments.jsx, billingService.js
-// BACKEND CONTROLLER: SubscriptionController.cs
-// BACKEND DATA ACCESS: SubscriptionController.PlanChanges.cs, NotificationController.cs, PaymentController.cs, SubscriptionController.cs
-// DATABASE TABLES: Subscription, ServiceRequest, Notification, Attendance, Payment, User, Service, ServiceProvider
-// API ENDPOINTS: POST /api/subscription/{id}/cancel, POST /api/subscriptions/{id}/cancel, PUT /api/subscription/{id}/plan, PUT /api/subscriptions/{id}/plan, POST /api/subscription/{id}/plan/request, POST /api/subscriptions/{id}/plan/request, POST /api/subscription/{id}/plan/respond, POST /api/subscriptions/{id}/plan/respond
-// FUNCTIONALITIES: Create, UpdateStatus, UpdatePlan, RequestPlanChange, RespondToPlanChange, CancelSubscription
-// COMMON CHANGES: Naya filter ya field ho to WHERE/SELECT/INSERT aur Dapper parameters match rakho. JOIN key ya transaction boundary badalne se ghalat ya adhoora data aa sakta hai.
-
 // Subscription ke plan changes aur delivery group data sambhalta hai.
-
-// 🎓 BEGINNER GUIDE — SUBSCRIPTION REPOSITORY (CREATE, PLAN CHANGES & CANCEL)
-// 📖 Clean modular partial file so you can find & edit code in seconds!
 
 using fyp2.Models;
 using Microsoft.EntityFrameworkCore;
@@ -24,14 +8,8 @@ namespace fyp2.Controllers
 {
     public partial class SubscriptionController
     {
-        // 📌 FUNCTION 4: Create a new subscription
-        // 📥 INPUT: residentId, providerId, serviceId, schedule, dailyRate, times
-        // 💾 DATABASE: INSERT into Subscription table, set ServiceRequest to 'ACCEPTED'
-        // 📤 OUTPUT: The new subscription_id
-        // 📱 USED IN SCREEN: New Subscription Creation
-        // PURPOSE: Selected subscription end karne ke liye status aur payment checks istemal karo.
-        // DATA SOURCE: Caller arguments (int? requestId, int residentId, int providerId, int serviceId, string productDetails, string schedule, string visitTime, string visitEndTime, decimal dailyRate) deta hai. SQL data Subscription, ServiceRequest se aata ya us mein jata hai.
-        // RELATED FILES: SubscriptionController.cs → Create, SubscriptionController.cs → Cancel, NotificationController.cs → Create, PaymentController.cs → GetUnpaidSummary, SubscriptionController.cs → GetById, SubscriptionPayments.jsx → SubscriptionPayments.
+        // Nayi delivery subscription save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> InsertSubscription(int? requestId, int residentId, int providerId, int serviceId, string productDetails, string schedule, string visitTime, string visitEndTime, decimal dailyRate)
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
@@ -62,54 +40,34 @@ namespace fyp2.Controllers
             return subscription.SubscriptionId;
         }
 
-        // 📌 FUNCTION 5: Pause or resume subscription
-        // 📥 INPUT: subscriptionId, status ('ACTIVE', 'PAUSED')
-        // 💾 DATABASE: Simple 1-line UPDATE
-        // 📤 OUTPUT: Rows affected (1)
-        // 📱 USED IN SCREEN: Pause / Resume Subscription Status
-        // PURPOSE: Update Status ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (int subscriptionId, string status) deta hai. SQL data Subscription se aata ya us mein jata hai.
-        // RELATED FILES: SubscriptionController.cs → UpdateStatus.
+        // Subscription ka naya status save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> UpdateStatusSubscription(int subscriptionId, string status)
         {
-
             return await _context.Subscriptions
                 .Where(row => row.SubscriptionId == subscriptionId)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(row => row.Status, status));
         }
 
-        // 📌 FUNCTION 6: Change daily plan directly
-        // 📥 INPUT: subscriptionId, dailyRate, productDetails, schedule, times
-        // 💾 DATABASE: Simple UPDATE
-        // 📤 OUTPUT: Rows affected (1)
-        // PURPOSE: Subscription ke stored products, daily rate ya schedule par plan update ya approval flows chalao.
-        // DATA SOURCE: Caller arguments (int subscriptionId, decimal dailyRate, string productDetails, string? schedule = null, string? visitTime = null, string? visitEndTime = null) deta hai. SQL data Subscription se aata ya us mein jata hai.
-        // RELATED FILES: SubscriptionController.cs → UpdatePlan, SubscriptionController.cs → RequestPlanChange, SubscriptionController.cs → RespondToPlanChange.
+        // Subscription plan ke products, price aur schedule update karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> UpdatePlanSubscription(int subscriptionId, decimal dailyRate, string productDetails, string? schedule = null, string? visitTime = null, string? visitEndTime = null)
         {
-
             return await _context.Subscriptions
                 .Where(row => row.SubscriptionId == subscriptionId)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(row => row.DailyRate, dailyRate)
                     .SetProperty(row => row.ProductDetails, productDetails)
-                    .SetProperty(row => row.Schedule, row => (schedule ?? row.Schedule))
-                    .SetProperty(row => row.VisitTime, row => (visitTime ?? row.VisitTime))
-                    .SetProperty(row => row.VisitEndTime, row => (visitEndTime ?? row.VisitEndTime)));
+                    .SetProperty(row => row.Schedule, row => schedule ?? row.Schedule)
+                    .SetProperty(row => row.VisitTime, row => visitTime ?? row.VisitTime)
+                    .SetProperty(row => row.VisitEndTime, row => visitEndTime ?? row.VisitEndTime));
         }
 
-        // 📌 FUNCTION 7: Resident requests a permanent plan change
-        // 📥 INPUT: subscriptionId, dailyRate, productDetails
-        // 💾 DATABASE: Sets pending values awaiting provider approval
-        // 📤 OUTPUT: Rows affected (1)
-        // 📱 USED IN SCREEN: Provider Record -> Request Ongoing Plan Change
-        // PURPOSE: Subscription ke stored products, daily rate ya schedule par plan update ya approval flows chalao.
-        // DATA SOURCE: Caller arguments (int subscriptionId, decimal dailyRate, string productDetails) deta hai. SQL data Subscription se aata ya us mein jata hai.
-        // RELATED FILES: SubscriptionController.cs → RequestPlanChange, SubscriptionController.cs → UpdatePlan, SubscriptionController.cs → RespondToPlanChange.
+        // Subscription plan change ki request save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> RequestPlanChangeSubscription(int subscriptionId, decimal dailyRate, string productDetails)
         {
-
             return await _context.Subscriptions
                 .Where(row => row.SubscriptionId == subscriptionId)
                 .ExecuteUpdateAsync(setters => setters
@@ -120,14 +78,8 @@ namespace fyp2.Controllers
                     .SetProperty(row => row.PlanChangeRequestedAt, _context.Clock.Now));
         }
 
-        // 📌 FUNCTION 8: Provider or Resident responds to plan change request
-        // 📥 INPUT: subscriptionId, action ("APPROVE", "COUNTER", "DECLINE")
-        // 💾 DATABASE: Simple if/else logic
-        // 📤 OUTPUT: Rows affected (1)
-        // 📱 USED IN SCREEN: Resident Record -> Respond to Plan Change Request
-        // PURPOSE: Subscription ke stored products, daily rate ya schedule par plan update ya approval flows chalao.
-        // DATA SOURCE: Caller arguments (int subscriptionId, string action, decimal? counterDailyRate = null, string? counterProductDetails = null, string? notes = null) deta hai. SQL data Subscription se aata ya us mein jata hai.
-        // RELATED FILES: SubscriptionController.cs → RespondToPlanChange, SubscriptionController.cs → UpdatePlan, SubscriptionController.cs → RequestPlanChange.
+        // Plan change request ka response save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> RespondToPlanChangeSubscription(int subscriptionId, string action, decimal? counterDailyRate = null, string? counterProductDetails = null, string? notes = null)
         {
             string actionUpper = action.ToUpperInvariant();
@@ -175,17 +127,10 @@ namespace fyp2.Controllers
             return 0;
         }
 
-        // 📌 FUNCTION 9: Cancel subscription
-        // 📥 INPUT: subscriptionId
-        // 💾 DATABASE: 1-line UPDATE setting status to 'CANCELLED'
-        // 📤 OUTPUT: Rows affected (1)
-        // 📱 USED IN SCREEN: Resident Record & Provider Record -> Cancel Subscription
-        // PURPOSE: Selected subscription end karne ke liye status aur payment checks istemal karo.
-        // DATA SOURCE: Caller arguments (int subscriptionId) deta hai. SQL data Subscription se aata ya us mein jata hai.
-        // RELATED FILES: SubscriptionController.cs → Cancel, NotificationController.cs → Create, PaymentController.cs → GetUnpaidSummary, SubscriptionController.cs → GetById, SubscriptionPayments.jsx → SubscriptionPayments, SubscriptionPayments.jsx → SubscriptionPayments view.
+        // Subscription cancel karke cancellation ka result deta hai.
+        // Endpoint: Backend helper.
         private async Task<int> CancelSubscription(int subscriptionId)
         {
-
             return await _context.Subscriptions
                 .Where(row => row.SubscriptionId == subscriptionId)
                 .ExecuteUpdateAsync(setters => setters

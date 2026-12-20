@@ -1,9 +1,5 @@
 // Monthly bills, unpaid balances aur payment confirmation ke API routes.
 
-// 🎓 BEGINNER GUIDE — CONTROLLER: PaymentController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using fyp2.Models;
@@ -12,7 +8,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace fyp2.Controllers
 {
-    // 💳 PAYMENT CONTROLLER (/api/payments)
     // Formula: Total Payment = Present Days × Daily Rate
     [ApiController]
     [Route("api/[controller]")]
@@ -25,6 +20,7 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public PaymentController(AppDbContext context, ClockReading clock)
         {
             _context = context;
@@ -32,12 +28,12 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER
 
-        // 📌 WHAT THIS ENDPOINT DOES: Returns payment card info (Present Days, Daily Rate, Total).
-        // 🔗 ROUTE: GET /api/payments/subscription/1?billingMonth=2026-02
-        // 📥 INPUTS: subscriptionId, billingMonth (optional).
-        // 📤 RETURNS: Object with PresentDays (e.g. 20), DailyRate (Rs. 200), Total (Rs. 4,000).
-        // 📱 USED IN SCREEN: Resident Record (ResidentRecordDetailView) & Provider Record (ResidentSubscriptionDetailView)
         // SEARCH ID: PAYMENT_MONTHLY
+        // Billing month ki attendance aur rate ke mutabiq total payment deta hai.
+        // Frontend: Resident Home Deliveries / Service Detail, Visitor's Resident Record Detail.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/payment/subscription/{subscriptionId}
+        // Endpoint: GET /api/payments/subscription/{subscriptionId}
         [HttpGet("subscription/{subscriptionId}")]
         public async Task<IActionResult> GetMonthlyPayment(int subscriptionId, string? billingMonth = null)
         {
@@ -47,18 +43,19 @@ namespace fyp2.Controllers
             }
 
             var payment = await GetOrCalculateMonthlyPayment(subscriptionId, billingMonth);
-            if (payment == null) return NotFound(new { message = "Subscription not found" });
+            if (payment == null)
+            {
+                return NotFound(new { message = "Subscription not found" });
+            }
             return Ok(payment);
         }
         // SEARCH ID: PAYMENT_MONTHLY
 
-        // 📌 WHAT THIS ENDPOINT DOES: Marks a month as PAID (Cash or Online).
-        // 🔗 ROUTE: POST /api/payments/confirm
-        // 📥 INPUTS: subscriptionId, billingMonth, amount, presentDays, dailyRate, method.
-        // 💾 SAVES: Records row in Payment table with status = 'PAID'.
-        // 📤 RETURNS: Success message.
-        // 📱 USED IN SCREEN: Resident Record -> Confirm Payment (ResidentRecordDetailView)
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_CONFIRM_PAYMENT
+        // Provider confirmation flow se outstanding payment confirm karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/payment/confirm
+        // Endpoint: POST /api/payments/confirm
         [HttpPost("confirm")]
         public async Task<IActionResult> ConfirmPayment(
             int subscriptionId,
@@ -77,33 +74,50 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_CONFIRM_PAYMENT
 
-        // 📌 WHAT THIS ENDPOINT DOES: Returns unpaid summary & payment request status.
-        // 🔗 ROUTE: GET /api/payments/subscription/1/unpaid
-        // 📱 USED IN SCREEN: Resident Record (ResidentRecordDetailView) & Provider Record (ResidentSubscriptionDetailView) — Unpaid Dues Card
         // SEARCH ID: PAYMENT_OUTSTANDING
+        // Outstanding balance aur payment request status deta hai.
+        // Frontend: Shared Subscription Payments.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/payment/subscription/{subscriptionId}/unpaid
+        // Endpoint: GET /api/payments/subscription/{subscriptionId}/unpaid
         [HttpGet("subscription/{subscriptionId}/unpaid")]
         public async Task<IActionResult> GetUnpaidSummary(int subscriptionId)
         {
             var summary = await GetUnpaidSummaryPayment(subscriptionId);
-            if (summary == null) return NotFound(new { message = "Subscription not found" });
+            if (summary == null)
+            {
+                return NotFound(new { message = "Subscription not found" });
+            }
             return Ok(summary);
         }
         // SEARCH ID: PAYMENT_OUTSTANDING
 
-        // 📌 WHAT THIS ENDPOINT DOES: Visitor requests payment from resident.
-        // 🔗 ROUTE: POST /api/payments/request
         // SEARCH ID: PAYMENT_REQUEST
+        // Provider ka payment amount aur request status save karta hai.
+        // Frontend: Shared Subscription Payments.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/payment/request
+        // Endpoint: POST /api/payments/request
         [HttpPost("request")]
         public async Task<IActionResult> RequestPayment([FromBody] System.Text.Json.JsonElement body)
         {
             int subscriptionId = ReadSubscriptionId(body);
-            if (subscriptionId <= 0) return BadRequest(new { message = "Valid subscriptionId is required." });
+            if (subscriptionId <= 0)
+            {
+                return BadRequest(new { message = "Valid subscriptionId is required." });
+            }
 
             decimal amount = 0m;
             if (body.TryGetProperty("amount", out var aProp))
             {
-                if (aProp.ValueKind == System.Text.Json.JsonValueKind.Number) amount = aProp.GetDecimal();
-                else if (decimal.TryParse(aProp.GetString(), out var aParsed)) amount = aParsed;
+                if (aProp.ValueKind == System.Text.Json.JsonValueKind.Number)
+                {
+                    amount = aProp.GetDecimal();
+                }
+                else if (decimal.TryParse(aProp.GetString(), out var aParsed))
+                {
+                    amount = aParsed;
+                }
             }
 
             int rows = await _context.Subscriptions
@@ -112,84 +126,115 @@ namespace fyp2.Controllers
                     .SetProperty(row => row.PaymentRequestStatus, "REQUESTED")
                     .SetProperty(row => row.PaymentRequestedAmount, amount)
                     .SetProperty(row => row.PaymentRequestedAt, _context.Clock.Now));
-            if (rows == 0) return NotFound(new { message = "Subscription not found" });
+            if (rows == 0)
+            {
+                return NotFound(new { message = "Subscription not found" });
+            }
             return Ok(new { message = $"Payment request for Rs. {amount} sent to resident." });
         }
         // SEARCH ID: PAYMENT_REQUEST
 
-        // 📌 WHAT THIS ENDPOINT DOES: Resident taps 'Pay Now'.
-        // 🔗 ROUTE: POST /api/payments/resident-pay
-        // 📱 USED IN SCREEN: Resident Home & Provider Record -> Pay Now Button (ResidentHomeView, ResidentSubscriptionDetailView)
         // SEARCH ID: PAYMENT_RESIDENT_SUBMIT
+        // Resident ki payment report confirmation ke liye save karta hai.
+        // Frontend: Shared Subscription Payments.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/payment/resident-pay
+        // Endpoint: POST /api/payments/resident-pay
         [HttpPost("resident-pay")]
         // Resident ki payment report provider ki confirmation ke liye record karta hai.
         public async Task<IActionResult> ResidentPay([FromBody] System.Text.Json.JsonElement body)
         {
             int subscriptionId = ReadSubscriptionId(body);
-            if (subscriptionId <= 0) return BadRequest(new { message = "Valid subscriptionId is required." });
+            if (subscriptionId <= 0)
+            {
+                return BadRequest(new { message = "Valid subscriptionId is required." });
+            }
 
             int rows = await _context.Subscriptions
                 .Where(row => row.SubscriptionId == subscriptionId)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(row => row.PaymentRequestStatus, "PAID_PENDING_CONFIRMATION"));
-            if (rows == 0) return NotFound(new { message = "Subscription not found" });
+            if (rows == 0)
+            {
+                return NotFound(new { message = "Subscription not found" });
+            }
             return Ok(new { message = "Payment marked as paid by resident. Waiting for provider confirmation." });
         }
         // SEARCH ID: PAYMENT_RESIDENT_SUBMIT
 
-        // 📌 WHAT THIS ENDPOINT DOES: Provider confirms receipt of payment.
-        // 🔗 ROUTE: POST /api/payments/provider-confirm
-        // 📱 USED IN SCREEN: Visitor Home & Resident Record -> Confirm Received / Not Received Buttons
         // SEARCH ID: PAYMENT_PROVIDER_CONFIRM
+        // Provider ka payment receive ya reject karne ka action save karta hai.
+        // Frontend: Shared Subscription Payments.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/payment/provider-confirm
+        // Endpoint: POST /api/payments/provider-confirm
         [HttpPost("provider-confirm")]
         // Provider ka payment receive ya reject karne ka jawab save karta hai.
         public async Task<IActionResult> ProviderConfirm([FromBody] System.Text.Json.JsonElement body)
         {
             int subscriptionId = ReadSubscriptionId(body);
-            if (subscriptionId <= 0) return BadRequest(new { message = "Valid subscriptionId is required." });
+            if (subscriptionId <= 0)
+            {
+                return BadRequest(new { message = "Valid subscriptionId is required." });
+            }
 
             string action = body.TryGetProperty("action", out var actProp) ? (actProp.GetString() ?? "CONFIRM") : "CONFIRM";
 
             int rows = await ProviderConfirmPayment(subscriptionId, action);
-            if (rows == 0) return BadRequest(new { message = "No pending payment or outstanding balance to confirm." });
+            if (rows == 0)
+            {
+                return BadRequest(new { message = "No pending payment or outstanding balance to confirm." });
+            }
             return Ok(new { message = $"Payment confirmation '{action}' processed successfully." });
         }
         // SEARCH ID: PAYMENT_PROVIDER_CONFIRM
 
-        // 📱 USED IN SCREEN: Resident Record Screen (ResidentRecordDetailView) & Provider Record Screen (ResidentSubscriptionDetailView)
-        // 📌 WHAT THIS ENDPOINT DOES: Returns monthly Payment Breakdown (Present Days, Product Totals, Date-wise Details, Total Payment).
-        // 🔗 ROUTE: GET /api/payments/subscription/{subscriptionId}/breakdown?year=2026&month=12
         // SEARCH ID: PAYMENT_MONTHLY
+        // Month ki date-wise attendance aur product totals ka breakdown deta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/payment/subscription/{subscriptionId}/breakdown
+        // Endpoint: GET /api/payments/subscription/{subscriptionId}/breakdown
         [HttpGet("subscription/{subscriptionId}/breakdown")]
         public async Task<IActionResult> GetMonthlyBreakdown(int subscriptionId, [FromQuery] int? year = null, [FromQuery] int? month = null)
         {
             int y = year ?? _clock.Now.Year;
             int m = month ?? _clock.Now.Month;
             var data = await GetMonthlyBreakdownPayment(subscriptionId, y, m);
-            if (data == null) return NotFound(new { message = "Subscription not found." });
+            if (data == null)
+            {
+                return NotFound(new { message = "Subscription not found." });
+            }
             return Ok(data);
         }
         // SEARCH ID: PAYMENT_MONTHLY
 
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_READ_SUBSCRIPTION_ID
+        // Payment request se subscription ID parhta hai.
+        // Endpoint: Backend helper.
         private static int ReadSubscriptionId(System.Text.Json.JsonElement body)
         {
             if (body.TryGetProperty("subscriptionId", out var prop) || body.TryGetProperty("SubscriptionId", out prop))
             {
-                if (prop.ValueKind == System.Text.Json.JsonValueKind.Number) return prop.GetInt32();
-                if (int.TryParse(prop.GetString(), out int id)) return id;
+                if (prop.ValueKind == System.Text.Json.JsonValueKind.Number)
+                {
+                    return prop.GetInt32();
+                }
+                if (int.TryParse(prop.GetString(), out int id))
+                {
+                    return id;
+                }
             }
             return 0;
         }
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_READ_SUBSCRIPTION_ID
 
         // 📌 WHAT THIS FUNCTION DOES: Calculates or gets monthly bill (Present Days × Daily Rate).
-        // 📥 INPUTS / PARAMETERS:
         //    - subscriptionId: The subscription to bill.
         //    - billingMonth: e.g. "2026-02".
         // 💾 WHAT IT SAVES: Nothing (Calculates dynamically from Attendance table).
         // 📤 WHAT IT RETURNS: Object with PresentDays, DailyRate, and TotalAmount.
-        // 📱 USED IN SCREEN: Resident Record & Provider Record Monthly Billing
+        // Monthly payment record parhta hai ya attendance se total banata hai.
+        // Endpoint: Backend helper.
         private async Task<dynamic?> GetOrCalculateMonthlyPayment(int subscriptionId, string billingMonth)
         {
 
@@ -212,7 +257,10 @@ namespace fyp2.Controllers
                     CreatedAt = row.CreatedAt
                 })
                 .FirstOrDefaultAsync();
-            if (existing != null) return existing;
+            if (existing != null)
+            {
+                return existing;
+            }
 
             // 2. Step 1: Get the daily rate from Subscription table
 
@@ -247,6 +295,8 @@ namespace fyp2.Controllers
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Calculates unpaid balance from present days since last payment date
+        // Subscription ki unpaid deliveries aur remaining amount nikalta hai.
+        // Endpoint: Backend helper.
         internal async Task<UnpaidSummaryResult?> GetUnpaidSummaryPayment(int subscriptionId)
         {
 
@@ -262,7 +312,10 @@ namespace fyp2.Controllers
                     PaymentRequestedAt = row.PaymentRequestedAt
                 })
                 .FirstOrDefaultAsync();
-            if (sub == null) return null;
+            if (sub == null)
+            {
+                return null;
+            }
 
             decimal dailyRate = (decimal)sub.DailyRate;
             DateTime? subStartDate = sub.StartDate != null ? (DateTime?)Convert.ToDateTime(sub.StartDate) : null;
@@ -289,7 +342,10 @@ namespace fyp2.Controllers
             decimal unappliedCredit = Math.Max(0.00m, totalPaidEver - moneyConsumed);
 
             decimal unpaidAmount = grossUnpaid - unappliedCredit;
-            if (unpaidAmount < 0m) unpaidAmount = 0m;
+            if (unpaidAmount < 0m)
+            {
+                unpaidAmount = 0m;
+            }
 
             return new UnpaidSummaryResult
             {
@@ -306,7 +362,8 @@ namespace fyp2.Controllers
 
         // 📌 WHAT THIS FUNCTION DOES: Visitor confirms receipt of payment
         //    Accurately clears only covered days for partial payments and prevents dues wipe!
-        // 📱 USED IN SCREEN: Visitor Home & Resident Record -> Provider Confirm/Decline Cash Receipt
+        // Provider ki payment confirmation save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> ProviderConfirmPayment(int subscriptionId, string action)
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
@@ -400,16 +457,20 @@ namespace fyp2.Controllers
             return updated > 0 ? 2 : 1;
         }
 
-        // 📱 USED IN SCREEN: Resident Record Screen (ResidentRecordDetailView) & Provider Record Screen (ResidentSubscriptionDetailView)
         // 📌 WHAT THIS FUNCTION DOES: Calculates monthly payment breakdown from MySQL:
         //    Present/Absent/Pending counts, Product Totals, Date-wise Details, and Total Payment.
+        // Month ki deliveries aur bill ki details banata hai.
+        // Endpoint: Backend helper.
         private async Task<object?> GetMonthlyBreakdownPayment(int subscriptionId, int year, int month)
         {
             var sub = (dynamic?)await _context.Subscriptions
                 .Where(row => row.SubscriptionId == subscriptionId)
                 .Select(row => new { subscription_id = row.SubscriptionId, daily_rate = row.DailyRate, product_details = row.ProductDetails, provider_id = row.ProviderId })
                 .FirstOrDefaultAsync();
-            if (sub == null) return null;
+            if (sub == null)
+            {
+                return null;
+            }
 
             decimal dailyRate = (decimal)(sub.daily_rate ?? 0m);
             string productDetails = (string)(sub.product_details ?? "");
@@ -474,12 +535,16 @@ namespace fyp2.Controllers
                 TotalPayment = totalPayment
             };
         }
+        // Un attendance entries ko chunta hai jin ka bill banta hai.
+        // Endpoint: Backend helper.
         private IQueryable<Attendance> BillableAttendance(int subscriptionId)
         {
             return _context.AttendanceRecords.Where(a => a.SubscriptionId == subscriptionId
                 && a.Status == "PRESENT" && (a.IsSkipped == null || a.IsSkipped == false));
         }
 
+        // Subscription ki paid payments ka total nikalta hai.
+        // Endpoint: Backend helper.
         private async Task<decimal> TotalPaid(int subscriptionId, string? startMonth)
         {
             return await _context.Payments

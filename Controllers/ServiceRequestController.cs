@@ -1,25 +1,4 @@
-// =====================================================
-// FILE: ServiceRequestController.cs
-// PURPOSE: Selected provider aur request groups ko save karo taake Visitor pending request dekh sake. Resident ya Visitor ki ID se requests parho aur cards ke liye arrange karo. Pending request decline karo aur frontend par naya status dikhao.
-// SCREEN / FEATURE: Send service request, Service request list, Reject service request
-// PARENT / CALLER: Program.cs aur ASP.NET route dispatch
-// RELATED FRONTEND: RequestService.jsx, RequestSent.jsx, residentService.js, useVisitorData.js, communityService.js, AppState.jsx
-// BACKEND CONTROLLER: ServiceRequestController.cs
-// BACKEND REPOSITORY: —
-// DATABASE TABLES: ServiceProvider, Service, ServiceRequest, User, Notification, Address
-// API ENDPOINTS: POST /api/servicerequest, POST /api/servicerequest/create, POST /api/residents/service-request, GET /api/servicerequest/provider/{providerId}, GET /api/servicerequest/resident/{residentId}, POST /api/servicerequest/{requestId}/reject, GET /api/servicerequest/resident/{id}, GET /api/servicerequest/provider/{id}, POST /api/servicerequest/{id}/reject
-// FUNCTIONALITIES: ServiceRequestController, CreateServiceRequest, GetByProvider, GetByResident, RejectRequest
-// COMMON CHANGES: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-// OFFLINE INDEX: PROJECT_OFFLINE_GUIDE.md. Ctrl + Shift + F se SEARCH ID dhoondo.
-// =====================================================
-
 // Service booking requests create karta hai aur resident aur provider ki lists deta hai.
-
-// =============================================================================
-// 🎓 BEGINNER GUIDE — CONTROLLER: ServiceRequestController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-// =============================================================================
 
 using fyp2.Models;
 using Microsoft.EntityFrameworkCore;
@@ -30,14 +9,11 @@ using System.Globalization;
 
 namespace fyp2.Controllers
 {
-    // ============================================================================
-    // 🤝 SERVICE REQUEST CONTROLLER (/api/servicerequest)
     // Handles the flow of:
     // 1. Resident sending a service request to a provider (Milkman, Newspaper, etc.)
     // 2. Provider viewing pending requests
     // 3. Provider accepting request -> creates active Subscription
     // 4. Provider rejecting request -> notifies resident
-    // ============================================================================
     [ApiController]
     [Route("api/[controller]")]
     public partial class ServiceRequestController : ControllerBase
@@ -45,52 +21,31 @@ namespace fyp2.Controllers
 
         private readonly ClockReading _clock;
 
-        // =====================================================
-        // START TASK: SERVICE REQUEST CONTROLLER
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_SERVICE_REQUEST_CONTROLLER_SERVICE_REQUEST_CONTROLLER
-        // =====================================================
-        // PURPOSE: Service Request Controller ka application qadam chalana.
-        // DATA SOURCE: Program.cs ki dependency injection yahan (ClockReading clock) deti hai. Instance field mein reference store hota hai.
-        // WORKING: Injected dependency ko field mein rakho taake request ke methods wahi connection factory, repository ya clock use kar saken.
-        // RELATED FILES: —.
-        // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-        // =====================================================
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public ServiceRequestController(AppDbContext context, ClockReading clock)
         {
             _clock = clock;
             _context = context;
         }
-        // =====================================================
-        // END TASK: SERVICE REQUEST CONTROLLER
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_SERVICE_REQUEST_CONTROLLER_SERVICE_REQUEST_CONTROLLER
-        // =====================================================
 
-        // ========================================================================
-        // 📌 ENDPOINT 1: Resident sends a service request to a provider
-        // 🔗 ROUTES: POST /api/servicerequest  OR  POST /api/residents/service-request
-        // ========================================================================
-        // 📱 USED IN SCREEN: New Subscription -> Step 3 Confirm & Send Request (RequestServiceView)
-        // =====================================================
-        // START TASK: SEND SERVICE REQUEST / CREATE SERVICE REQUEST
         // SEARCH ID: REQUEST_SERVICE_SEND
-        // =====================================================
-        // PURPOSE: Selected provider aur request groups ko save karo taake Visitor pending request dekh sake.
-        // DATA SOURCE: POST /api/servicerequest, POST /api/servicerequest/create, POST /api/residents/service-request → ([FromBody] JsonElement body). FromBody JSON body se value bind karta hai.
-        // RELATED FILES: RequestService.jsx → RequestService, RequestService.jsx → formSnapshot, RequestService.jsx → sendBooking, RequestSent.jsx → RequestSent, residentService.js → createServiceRequest.
-        // MODIFICATION GUIDE: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-        // REUSE GUIDE: Isi service/controller pattern mein params/body, result aur error branches match karke naya task joro.
         // DATABASE: ServiceProvider, Service, ServiceRequest, User, Notification.
-        // =====================================================
+        // Resident ki new service request validate aur save karta hai.
+        // Frontend: Resident Request Service.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/servicerequest
+        // Endpoint: POST /api/servicerequest/create
+        // Endpoint: POST /api/residents/service-request
         [HttpPost]
         [HttpPost("create")]
         [HttpPost("/api/residents/service-request")]
         public async Task<IActionResult> CreateServiceRequest([FromBody] JsonElement body)
         {
-            // -------------------------------------------------------------
             // STEP 1: READ INPUT PARAMETERS SAFELY FROM JSON BODY
-            // -------------------------------------------------------------
             int residentId = ReadInt(body, "residentId", "ResidentId");
             int providerId = ReadInt(body, "providerId", "ProviderId");
             string serviceType = ReadString(body, "serviceType", "ServiceType");
@@ -103,9 +58,7 @@ namespace fyp2.Controllers
             try
             {
 
-                // -------------------------------------------------------------
                 // STEP 2: FIND EXACT PROVIDER ID (CHECK provider_id FIRST, FALLBACK TO user_id ONLY IF NOT FOUND)
-                // -------------------------------------------------------------
                 int actualProvId = await _context.ServiceProviders
                     .Where(row => row.ProviderId == providerId)
                     .Select(row => row.ProviderId)
@@ -122,9 +75,7 @@ namespace fyp2.Controllers
                     providerId = actualProvId;
                 }
 
-                // -------------------------------------------------------------
                 // STEP 3: FIND SERVICE ID (FROM PROVIDER OR SERVICE NAME)
-                // -------------------------------------------------------------
                 int provServiceId = await _context.ServiceProviders
                     .Where(row => row.ProviderId == providerId)
                     .Select(row => row.ServiceId)
@@ -154,9 +105,7 @@ namespace fyp2.Controllers
                     }
                 }
 
-                // -------------------------------------------------------------
                 // STEP 4: PARSE START DATE, DAYS, AND DELIVERY TIME WINDOW
-                // -------------------------------------------------------------
                 string startDate = ReadDate(body, "startDate", "StartDate");
                 string selectedDays = ReadDaysList(body, "selectedDays", "SelectedDays");
                 string fromTime = NormalizeTimeTo24Hour(ReadString(body, "fromTime", "FromTime"), "06:00:00");
@@ -164,20 +113,9 @@ namespace fyp2.Controllers
                 string notes = ReadString(body, "notes", "Notes");
                 string? safeNotes = string.IsNullOrWhiteSpace(notes) ? null : (notes.Length > 500 ? notes.Substring(0, 500) : notes);
 
-                // -------------------------------------------------------------
                 // STEP 5: SAVE TO DATABASE (TABLE: ServiceRequest)
-                // -------------------------------------------------------------
-                // =====================================================
-                // START TASK: REQUEST SERVICE DATABASE INSERT
                 // SEARCH ID: REQUEST_SERVICE_DATABASE_INSERT
                 // RELATED SEARCH ID: REQUEST_SERVICE_SEND
-                // =====================================================
-                // PURPOSE: REQUEST SERVICE DATABASE INSERT ka backend qadam trace karna.
-                // DATA SOURCE: Parsed resident/provider/service IDs aur requested booking details.
-                // WORKING: INSERT selected time aur days ke sath request row save karta hai. Returned ID se frontend pending request ko identify karta hai.
-                // RELATED FILES: ServiceRequestController.cs → CreateServiceRequest. Complete caller flow ke liye REQUEST_SERVICE_SEND search karo.
-                // MODIFICATION GUIDE: Nayi request field ke liye residentService.js, controller bindings aur INSERT column/value order check karo.
-                // =====================================================
                 var request = new ServiceRequest
                 {
                     ResidentId = residentId,
@@ -194,9 +132,7 @@ namespace fyp2.Controllers
                 await _context.SaveChangesAsync();
                 int requestId = request.RequestId;
 
-                // -------------------------------------------------------------
                 // STEP 6: SEND IN-APP NOTIFICATION TO THE PROVIDER
-                // -------------------------------------------------------------
                 try
                 {
                     int? provUserId = await _context.ServiceProviders
@@ -231,9 +167,7 @@ namespace fyp2.Controllers
                 }
                 catch { }
 
-                // -------------------------------------------------------------
                 // STEP 7: RETURN SUCCESS RESPONSE
-                // -------------------------------------------------------------
                 return StatusCode(201, new
                 {
                     message = "Service request sent successfully",
@@ -246,27 +180,14 @@ namespace fyp2.Controllers
                 return StatusCode(500, new { message = "Service request failed: " + ex.Message });
             }
         }
-        // =====================================================
-        // END TASK: SEND SERVICE REQUEST / CREATE SERVICE REQUEST
         // SEARCH ID: REQUEST_SERVICE_SEND
-        // =====================================================
 
-        // ========================================================================
-        // 📌 ENDPOINT 2: Provider views requests sent to them
-        // 🔗 ROUTE: GET /api/servicerequest/provider/1
-        // ========================================================================
-        // 📱 USED IN SCREEN: Visitor Schedule -> Incoming Requests (VisitorScheduleView) & Visitor Home Pending Count
-        // =====================================================
-        // START TASK: SERVICE REQUEST LIST / GET BY PROVIDER
         // SEARCH ID: REQUEST_SERVICE_LIST
-        // =====================================================
-        // PURPOSE: Resident ya Visitor ki ID se requests parho aur cards ke liye arrange karo.
-        // DATA SOURCE: GET /api/servicerequest/provider/{providerId} → (int providerId). ASP.NET route/query ya complex model ki inferred binding use karta hai.
-        // RELATED FILES: useVisitorData.js → useVisitorRequests, useVisitorData.js → useEffect, communityService.js → getResidentRequests, communityService.js → getProviderRequests.
-        // MODIFICATION GUIDE: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-        // REUSE GUIDE: Isi service/controller pattern mein params/body, result aur error branches match karke naya task joro.
         // DATABASE: ServiceRequest, User, Address, Service, ServiceProvider.
-        // =====================================================
+        // Provider ki incoming service requests list karta hai.
+        // Frontend: Visitor Portal.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/servicerequest/provider/{providerId}
         [HttpGet("provider/{providerId}")]
         public async Task<IActionResult> GetByProvider(int providerId)
         {
@@ -314,7 +235,10 @@ namespace fyp2.Controllers
                 string resArea = "Islamabad";
                 if (address != null)
                 {
-                    try { if (address.area != null) resArea = (string)address.area; } catch {}
+                    try { if (address.area != null)
+                    {
+                        resArea = (string)address.area;
+                    } } catch {}
                 }
 
                 string serviceName = await _context.Services
@@ -344,27 +268,11 @@ namespace fyp2.Controllers
 
             return Ok(result);
         }
-        // =====================================================
-        // END TASK: SERVICE REQUEST LIST / GET BY PROVIDER
         // SEARCH ID: REQUEST_SERVICE_LIST
-        // =====================================================
-
-        // ========================================================================
-        // 📌 ENDPOINT 3: Resident views their own sent requests
-        // 🔗 ROUTE: GET /api/servicerequest/resident/1
-        // ========================================================================
-        // 📱 USED IN SCREEN: Resident Schedule -> Pending Requests (ResidentScheduleView)
-        // =====================================================
-        // START TASK: SERVICE REQUEST LIST / GET BY RESIDENT
-        // SEARCH ID: REQUEST_SERVICE_LIST
-        // =====================================================
-        // PURPOSE: Resident ya Visitor ki ID se requests parho aur cards ke liye arrange karo.
-        // DATA SOURCE: GET /api/servicerequest/resident/{residentId} → (int residentId). ASP.NET route/query ya complex model ki inferred binding use karta hai.
-        // RELATED FILES: useVisitorData.js → useVisitorRequests, useVisitorData.js → useEffect, communityService.js → getResidentRequests, communityService.js → getProviderRequests.
-        // MODIFICATION GUIDE: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-        // REUSE GUIDE: Isi service/controller pattern mein params/body, result aur error branches match karke naya task joro.
         // DATABASE: ServiceRequest, ServiceProvider, User, Service, Address.
-        // =====================================================
+        // Resident ki service requests list karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/servicerequest/resident/{residentId}
         [HttpGet("resident/{residentId}")]
         public async Task<IActionResult> GetByResident(int residentId)
         {
@@ -430,27 +338,14 @@ namespace fyp2.Controllers
 
             return Ok(result);
         }
-        // =====================================================
-        // END TASK: SERVICE REQUEST LIST / GET BY RESIDENT
         // SEARCH ID: REQUEST_SERVICE_LIST
-        // =====================================================
 
-        // ========================================================================
-        // 📌 ENDPOINT 5: Provider rejects request
-        // 🔗 ROUTE: POST /api/servicerequest/{requestId}/reject
-        // ========================================================================
-        // 📱 USED IN SCREEN: Visitor Schedule -> Decline Incoming Service Request (VisitorScheduleView)
-        // =====================================================
-        // START TASK: REJECT SERVICE REQUEST / REJECT REQUEST
         // SEARCH ID: REQUEST_SERVICE_REJECT
-        // =====================================================
-        // PURPOSE: Pending request decline karo aur frontend par naya status dikhao.
-        // DATA SOURCE: POST /api/servicerequest/{requestId}/reject → (int requestId). ASP.NET route/query ya complex model ki inferred binding use karta hai.
-        // RELATED FILES: AppState.jsx → AppStateProvider, AppState.jsx → rejectServiceRequest, communityService.js → rejectRequest.
-        // MODIFICATION GUIDE: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-        // REUSE GUIDE: Isi service/controller pattern mein params/body, result aur error branches match karke naya task joro.
         // DATABASE: ServiceRequest, Service, ServiceProvider, User, Notification.
-        // =====================================================
+        // Provider ki taraf se service request reject karta hai.
+        // Frontend: Visitor Portal.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/servicerequest/{requestId}/reject
         [HttpPost("{requestId}/reject")]
         public async Task<IActionResult> RejectRequest(int requestId)
         {
@@ -472,7 +367,10 @@ namespace fyp2.Controllers
                     created_at = row.CreatedAt
                 })
                 .FirstOrDefaultAsync();
-            if (req == null) return NotFound(new { message = "Service request not found." });
+            if (req == null)
+            {
+                return NotFound(new { message = "Service request not found." });
+            }
             if (((string)req.status).ToUpperInvariant() != "PENDING")
             {
                 return Conflict(new { message = $"Cannot reject request. It is already {req.status}." });
@@ -519,14 +417,9 @@ namespace fyp2.Controllers
 
             return Ok(new { message = "Request rejected." });
         }
-        // =====================================================
-        // END TASK: REJECT SERVICE REQUEST / REJECT REQUEST
         // SEARCH ID: REQUEST_SERVICE_REJECT
-        // =====================================================
 
-        // ========================================================================
         // 🛠️ BEGINNER-FRIENDLY HELPER FUNCTIONS
-        // ========================================================================
 
     }
 }

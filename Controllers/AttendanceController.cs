@@ -1,16 +1,11 @@
 // Delivery schedule, visit status, trip events aur delivery change requests ke API routes.
 
-// 🎓 BEGINNER GUIDE — CONTROLLER: AttendanceController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-
 using fyp2.Models;
 using fyp2.Data;
 using Microsoft.AspNetCore.Mvc;
 
 namespace fyp2.Controllers
 {
-    // 📅 ATTENDANCE CONTROLLER (/api/attendance)
     // Endpoints for calendar history, today's visit workflow, and single-day skips
     [ApiController]
     [Route("api/[controller]")]
@@ -22,6 +17,7 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public AttendanceController(AppDbContext context, ClockReading clock)
         {
             _context = context;
@@ -29,12 +25,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER
 
-        // 📌 WHAT THIS ENDPOINT DOES: Returns monthly attendance records for calendar view.
-        // 🔗 ROUTE: GET /api/attendance/subscription/1?year=2026&month=2
-        // 📥 INPUTS: subscriptionId, year (optional), month (optional).
-        // 📤 RETURNS: Array of attendance dates with statuses ('PRESENT', 'ABSENT', 'OUT_OF_STATION').
-        // 📱 USED IN SCREEN: Resident Record Calendar (ResidentRecordDetailView) & Provider Record Calendar (ResidentSubscriptionDetailView)
         // SEARCH ID: PAYMENT_MONTHLY
+        // Ek subscription ke attendance records month aur year ke hisaab se deta hai.
+        // Frontend: Resident Home Deliveries / Service Detail, Visitor's Resident Record Detail.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/attendance/subscription/{subscriptionId}
         [HttpGet("subscription/{subscriptionId}")]
         public async Task<IActionResult> GetBySubscription(int subscriptionId, int? year = null, int? month = null)
         {
@@ -44,6 +39,10 @@ namespace fyp2.Controllers
         // SEARCH ID: PAYMENT_MONTHLY
 
         // SEARCH ID: SERVICE_DAY_CHANGE_LIST
+        // User ko uski service-day change requests deta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/attendance/adjustment-requests/user/{userId}
         [HttpGet("adjustment-requests/user/{userId}")]
         public async Task<IActionResult> GetAdjustmentRequests(int userId)
         {
@@ -51,12 +50,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: SERVICE_DAY_CHANGE_LIST
 
-        // 📌 WHAT THIS ENDPOINT DOES: Returns today's delivery jobs for a provider.
-        // 🔗 ROUTE: GET /api/attendance/today/1?date=2026-02-27
-        // 📥 INPUTS: providerId, date (optional).
-        // 📤 RETURNS: Array of households to visit today on this provider's route.
-        // 📱 USED IN SCREEN: Visitor Home Timeline (VisitorHomeView) & Visitor Activity Tab (VisitorActivityView)
         // SEARCH ID: ATTENDANCE_DELIVERY_LIST
+        // Provider ki selected date ki jobs aur delivery states deta hai.
+        // Frontend: Resident / Visitor Dashboard, Visitor Home.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/attendance/today/{providerId}
         [HttpGet("today/{providerId}")]
         public async Task<IActionResult> GetTodayJobs(int providerId, DateTime? date = null)
         {
@@ -64,13 +62,10 @@ namespace fyp2.Controllers
             return Ok(jobs);
         }
         // SEARCH ID: ATTENDANCE_DELIVERY_LIST
-
-        // 📌 WHAT THIS ENDPOINT DOES: Returns daily service schedule or past history for a resident.
-        // 🔗 ROUTE: GET /api/attendance/resident/1?date=2026-11-13
-        // 📥 INPUTS: residentId, date (optional).
-        // 📤 RETURNS: Array of scheduled/delivered services with visit status, quantity, and notes.
-        // 📱 USED IN SCREEN: Resident Home (ResidentHomeView), Resident Activity Tab (ResidentStatusView), Subscription Detail Calendar
-        // SEARCH ID: ATTENDANCE_DELIVERY_LIST
+        // Resident ki selected date ki scheduled visits aur delivery states deta hai.
+        // Frontend: Resident / Visitor Dashboard, Resident Home Deliveries / Service Detail.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/attendance/resident/{residentId}
         [HttpGet("resident/{residentId}")]
         public async Task<IActionResult> GetResidentSchedule(int residentId, DateTime? date = null)
         {
@@ -79,15 +74,12 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: ATTENDANCE_DELIVERY_LIST
 
-        // 📌 WHAT THIS ENDPOINT DOES: Updates real-time visit status ("I am Arrived" / "Completed").
-        // 🔗 ROUTE: POST /api/attendance/visit
-        // 📥 INPUTS: subscriptionId, visitStatus ('ARRIVED', 'APPROVED', 'COMPLETED'), visitDate, status, notes.
-        // 💾 SAVES: Updates row in Attendance table (sets status to 'PRESENT' on complete).
-        // 📤 RETURNS: Success message.
-        // 📱 USED IN SCREEN: Visitor Home (Start / I am Arrived / Complete Service) & Resident Home (Approve Arrival / OK - delivery received)
         // SEARCH ID: ATTENDANCE_MARK_VISIT
+        // Visit status aur request mein di gayi notes save karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/attendance/visit
         [HttpPost("visit")]
-        // Provider ya resident ka delivery status repository ko save karne deta hai.
         public async Task<IActionResult> MarkVisit(
             int subscriptionId,
             string visitStatus = "ARRIVED",
@@ -114,10 +106,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: ATTENDANCE_MARK_VISIT
 
-        // 📌 WHAT THIS ENDPOINT DOES: Checks & applies 5-min resident timeout & provider missed slot timeout.
-        // 🔗 ROUTE: POST /api/attendance/check-timeouts
-        // 📱 USED IN SCREEN: Resident Home & Visitor Home (5-Min Confirmation Timeout & Missed-Slot Check)
         // SEARCH ID: ATTENDANCE_TIMEOUT
+        // Attendance timeouts process karke records update karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/attendance/check-timeouts
         [HttpPost("check-timeouts")]
         public async Task<IActionResult> CheckTimeouts([FromQuery] int? subscriptionId = null)
         {
@@ -126,13 +118,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: ATTENDANCE_TIMEOUT
 
-        // 📌 WHAT THIS ENDPOINT DOES: Resident taps a day on calendar to change quantity or skip that day.
-        // 🔗 ROUTE: POST /api/attendance/adjust
-        // 📥 INPUTS: subscriptionId, date, isSkipped, quantity, notes.
-        // 💾 SAVES: Updates that specific date in Attendance table.
-        // 📤 RETURNS: Success message.
-        // 📱 USED IN SCREEN: Provider Record Calendar -> Single-Day Adjustment (ResidentSubscriptionDetailView)
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_ADJUST_DAY
+        // Scheduled service ke ek din ka adjustment direct apply karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/attendance/adjust
         [HttpPost("adjust")]
         public async Task<IActionResult> AdjustDay(
             int subscriptionId,
@@ -169,10 +158,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_ADJUST_DAY
 
-        // 📌 WHAT THIS ENDPOINT DOES: Resident sends a modification request for a day.
-        // 🔗 ROUTE: POST /api/attendance/request-adjustment
-        // 📱 USED IN SCREEN: Provider Record Calendar -> Request Delivery Change for a Date (ResidentSubscriptionDetailView)
         // SEARCH ID: SERVICE_DAY_CHANGE_REQUEST
+        // Provider ko service-day modification request bhejta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/attendance/request-adjustment
         [HttpPost("request-adjustment")]
         // Resident ki quantity ya skip ki proposed change provider ke review ke liye save karta hai.
         public async Task<IActionResult> RequestAdjustment(
@@ -194,10 +184,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: SERVICE_DAY_CHANGE_REQUEST
 
-        // 📌 WHAT THIS ENDPOINT DOES: Provider accepts, declines, or counter-offers a modification request.
-        // 🔗 ROUTE: POST /api/attendance/respond-adjustment
-        // 📱 USED IN SCREEN: Resident Record Calendar -> Accept / Counter / Decline Delivery Change (ResidentRecordDetailView)
         // SEARCH ID: SERVICE_DAY_CHANGE_RESPONSE
+        // Provider ka service-day request par accept ya decline save karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/attendance/respond-adjustment
         [HttpPost("respond-adjustment")]
         // Provider ke jawab se proposed delivery change accept ya reject karta hai.
         public async Task<IActionResult> RespondAdjustment(
@@ -211,7 +202,9 @@ namespace fyp2.Controllers
             {
                 int rows = await RespondAdjustmentAttendance(subscriptionId, date, action, counterQuantity, counterNotes);
                 if (rows == 0)
+                {
                     return NotFound(new { message = "No adjustment request found for this date." });
+                }
 
                 return Ok(new { message = $"Adjustment response '{action}' processed successfully!" });
             }
@@ -226,10 +219,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: SERVICE_DAY_CHANGE_RESPONSE
 
-        // 📌 WHAT THIS ENDPOINT DOES: Resident attaches special delivery instructions for a date.
-        // 🔗 ROUTE: POST /api/attendance/instructions
-        // 📱 USED IN SCREEN: Resident Home Live Green Card -> Inline Instruction Box & Subscription Detail (ResidentHomeView)
         // SEARCH ID: DELIVERY_INSTRUCTIONS
+        // Subscription ki selected visit ke delivery instructions save karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/attendance/instructions
         [HttpPost("instructions")]
         public async Task<IActionResult> SaveInstructions(
             [FromQuery] int subscriptionId,
@@ -251,10 +245,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: DELIVERY_INSTRUCTIONS
 
-        // 📱 USED IN SCREEN: Visitor Home Screen (VisitorHomeView — Weekday Bar & Staggered Timeline)
-        // 📌 WHAT THIS ENDPOINT DOES: Returns deliveries for a selected weekday with server-computed distance & 10-min staggered times.
-        // 🔗 ROUTE: GET /api/attendance/provider/{providerId}/weekday/{dayName}
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_GET_PROVIDER_WEEKDAY_TIMELINE
+        // Provider ke liye weekday aur optional location par timeline banata hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/attendance/provider/{providerId}/weekday/{dayName}
         [HttpGet("provider/{providerId}/weekday/{dayName}")]
         public async Task<IActionResult> GetProviderWeekdayTimeline(int providerId, string dayName, [FromQuery] double? lat = null, [FromQuery] double? lng = null)
         {
@@ -263,10 +257,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_GET_PROVIDER_WEEKDAY_TIMELINE
 
-        // 📱 USED IN SCREEN: Resident Home Screen (ResidentHomeView — Weekday Bar & Coming Services)
-        // 📌 WHAT THIS ENDPOINT DOES: Returns resident's scheduled services for any selected weekday.
-        // 🔗 ROUTE: GET /api/attendance/resident/{residentId}/weekday/{dayName}
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_GET_RESIDENT_WEEKDAY_SCHEDULE
+        // Resident ki weekday-wise subscription schedule deta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/attendance/resident/{residentId}/weekday/{dayName}
         [HttpGet("resident/{residentId}/weekday/{dayName}")]
         public async Task<IActionResult> GetResidentWeekdaySchedule(int residentId, string dayName)
         {
@@ -275,10 +269,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_GET_RESIDENT_WEEKDAY_SCHEDULE
 
-        // 📱 USED IN SCREEN: Visitor Activity Tab (VisitorActivityView) & Resident Activity Tab (ResidentStatusView)
-        // 📌 WHAT THIS ENDPOINT DOES: Returns server-categorized Pending, Completed, and Delayed deliveries for today.
-        // 🔗 ROUTE: GET /api/attendance/activity/{userId}?role=PROVIDER
         // SEARCH ID: ATTENDANCE_ACTIVITY
+        // User aur role ke hisaab se visit activity deta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/attendance/activity/{userId}
         [HttpGet("activity/{userId}")]
         public async Task<IActionResult> GetActivity(int userId, [FromQuery] string role = "RESIDENT")
         {
@@ -287,40 +281,51 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: ATTENDANCE_ACTIVITY
 
-        // 📱 USED IN SCREEN: Visitor Home Screen (VisitorHomeView — Start Work / Navigate) & Visitor Map Screen (VisitorMapView)
-        // 📌 WHAT THIS ENDPOINT DOES: Marks delivery trip as NAVIGATING (On the Way) and notifies resident.
-        // 🔗 ROUTE: POST /api/attendance/start-trip?subscriptionId=1
         // SEARCH ID: MAP_START_TRIP
+        // Aaj ki active subscription ka delivery trip start karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/attendance/start-trip
         [HttpPost("start-trip")]
         // Provider ke navigation start karne par delivery ka trip status save karta hai.
         public async Task<IActionResult> StartTrip([FromQuery] int subscriptionId)
         {
             var data = await StartTripAttendance(subscriptionId);
-            if (data == null) return BadRequest(new { message = "Subscription is not active or not scheduled for today." });
+            if (data == null)
+            {
+                return BadRequest(new { message = "Subscription is not active or not scheduled for today." });
+            }
             return Ok(data);
         }
         // SEARCH ID: MAP_START_TRIP
 
-        // 📱 USED IN SCREEN: Visitor Map Screen (VisitorMapView — Auto 10-Min Proximity Alert)
-        // 📌 WHAT THIS ENDPOINT DOES: Sends proximity notification from server when provider is <= 10 min away.
-        // 🔗 ROUTE: POST /api/attendance/proximity-alert?subscriptionId=1&etaMinutes=9&distanceMeters=400
         // SEARCH ID: MAP_PROXIMITY_ALERT
+        // ETA aur distance se resident ko arrival alert bhejne ka decision process karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/attendance/proximity-alert
         [HttpPost("proximity-alert")]
         // Resident ko provider ke qareeb pohanchne ki update dene ka endpoint.
         public async Task<IActionResult> ProximityAlert([FromQuery] int subscriptionId, [FromQuery] int etaMinutes = 10, [FromQuery] int distanceMeters = 200)
         {
             var data = await SendProximityAlert(subscriptionId, etaMinutes, distanceMeters);
-            if (data == null) return NotFound(new { message = "Subscription not found." });
+            if (data == null)
+            {
+                return NotFound(new { message = "Subscription not found." });
+            }
             return Ok(data);
         }
         // SEARCH ID: MAP_PROXIMITY_ALERT
 
         // 📌 HELPER: Checks if a date falls within a subscription's schedule string
-        // 📱 USED IN SCREEN: AttendanceController Backend Logic
+        // Check karta hai ke di hui date delivery schedule mein hai.
+        // Endpoint: Backend helper.
         public static bool IsScheduledForDate(string? schedule, DateTime date)
         {
             if (string.IsNullOrWhiteSpace(schedule) || schedule.Equals("Daily", StringComparison.OrdinalIgnoreCase))
+            {
                 return true;
+            }
 
             string dayName = date.ToString("dddd"); // e.g. "Tuesday"
             string shortDay = date.ToString("ddd");   // e.g. "Tue"
@@ -328,23 +333,48 @@ namespace fyp2.Controllers
             var parts = schedule.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             foreach (var part in parts)
             {
-                if (part.Equals("Daily", StringComparison.OrdinalIgnoreCase)) return true;
-                if (part.Equals(dayName, StringComparison.OrdinalIgnoreCase)) return true;
-                if (part.Equals(shortDay, StringComparison.OrdinalIgnoreCase)) return true;
-                if (part.Equals("Weekdays", StringComparison.OrdinalIgnoreCase) && date.DayOfWeek != DayOfWeek.Saturday && date.DayOfWeek != DayOfWeek.Sunday) return true;
-                if (part.Equals("Weekends", StringComparison.OrdinalIgnoreCase) && (date.DayOfWeek == DayOfWeek.Saturday || date.DayOfWeek == DayOfWeek.Sunday)) return true;
+                if (part.Equals("Daily", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                if (part.Equals(dayName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                if (part.Equals(shortDay, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                if (part.Equals("Weekdays", StringComparison.OrdinalIgnoreCase) && date.DayOfWeek != DayOfWeek.Saturday && date.DayOfWeek != DayOfWeek.Sunday)
+                {
+                    return true;
+                }
+                if (part.Equals("Weekends", StringComparison.OrdinalIgnoreCase) && (date.DayOfWeek == DayOfWeek.Saturday || date.DayOfWeek == DayOfWeek.Sunday))
+                {
+                    return true;
+                }
             }
             return false;
         }
 
         // 📌 HELPER: Parses time strings like "06:00:00", "07:00 AM", or "19:00" into TimeSpan
-        // 📱 USED IN SCREEN: AttendanceController Backend Logic
+        // Visit time ko TimeSpan mein parhta hai.
+        // Endpoint: Backend helper.
         public static TimeSpan? ParseSlotTime(string? timeStr)
         {
-            if (string.IsNullOrWhiteSpace(timeStr)) return null;
+            if (string.IsNullOrWhiteSpace(timeStr))
+            {
+                return null;
+            }
             timeStr = timeStr.Trim();
-            if (TimeSpan.TryParse(timeStr, out var ts)) return ts;
-            if (DateTime.TryParse(timeStr, out var dt)) return dt.TimeOfDay;
+            if (TimeSpan.TryParse(timeStr, out var ts))
+            {
+                return ts;
+            }
+            if (DateTime.TryParse(timeStr, out var dt))
+            {
+                return dt.TimeOfDay;
+            }
             return null;
         }
     }

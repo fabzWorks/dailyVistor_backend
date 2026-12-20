@@ -1,21 +1,6 @@
-// =====================================================
-// FILE: AttendanceController.Adjustments.cs
-// PURPOSE: Ek delivery date ke liye change/skip draft se Visitor approval request banao. Pending day adjustment par decision bhejo aur updated attendance/notification data lao. Resident ki selected service aur date ke liye note type karke save karo aur Visitor ko dikhayo.
-// SCREEN / FEATURE: Service day change request, Service day change approve or decline, Delivery instructions
-// PARENT / CALLER: AttendanceController.cs, Program.cs dependency injection
-// RELATED FRONTEND: ServiceDayEditor.jsx, useCommunityData.js, communityService.js, DeliveryInstruction.jsx
-// BACKEND CONTROLLER: AttendanceController.cs
 // BACKEND DATA ACCESS: AttendanceController.Adjustments.cs
-// DATABASE TABLES: Subscription, Attendance, User, ServiceProvider, Notification
-// API ENDPOINTS: POST /api/attendance/request-adjustment, POST /api/attendance/respond-adjustment, POST /api/attendance/instructions
-// FUNCTIONALITIES: AdjustDay, RequestAdjustment, RespondAdjustment, SaveInstructions
-// COMMON CHANGES: Naya filter ya field ho to WHERE/SELECT/INSERT aur Dapper parameters match rakho. JOIN key ya transaction boundary badalne se ghalat ya adhoora data aa sakta hai.
 
 // Delivery quantity ya skip request aur us par provider ka jawab save karta hai.
-
-// 🎓 BEGINNER GUIDE — REPOSITORIE: AttendanceController.Adjustments.cs
-// 📖 Role in Architecture: Runs plain, readable MySQL SQL queries using Dapper to read/save data in the FYP2 database.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
 
 using Microsoft.EntityFrameworkCore;
 using fyp2.Models;
@@ -27,22 +12,29 @@ namespace fyp2.Controllers
     {
         // 📌 WHAT THIS FUNCTION DOES: Resident modifies a single day (change quantity or skip day).
         // 📥 INPUT: subscriptionId, date, isSkipped, quantity, notes.
-        // 💾 DATABASE: Updates that day in Attendance table.
-        // 📤 OUTPUT: Number of rows affected (1).
-        // 📱 USED IN SCREEN: Provider Record Calendar -> Direct Day Skip/Adjust (ResidentSubscriptionDetailView)
-        // PURPOSE: Adjust Day ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (int subscriptionId, DateTime date, bool isSkipped, decimal? quantity, string? notes) deta hai. SQL data Subscription, Attendance se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → AdjustDay.
+        // Ek delivery date ki quantity, skip aur notes save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> AdjustDayAttendance(int subscriptionId, DateTime date, bool isSkipped, decimal? quantity, string? notes)
         {
             if (date.Date < _clock.Today)
+            {
                 throw new InvalidOperationException("Past dates cannot be changed.");
+            }
 
             await using var transaction = await _context.Database.BeginTransactionAsync();
             var subscription = await LockSubscription(subscriptionId);
-            if (subscription?.Status != "ACTIVE") return 0;
-            if (!IsScheduledForDate(subscription.Schedule, date)) return -2;
-            if (subscription.StartDate.Date > date.Date) return -3;
+            if (subscription?.Status != "ACTIVE")
+            {
+                return 0;
+            }
+            if (!IsScheduledForDate(subscription.Schedule, date))
+            {
+                return -2;
+            }
+            if (subscription.StartDate.Date > date.Date)
+            {
+                return -3;
+            }
 
             string status = isSkipped ? "ABSENT" : "PENDING";
             int rows = await AttendanceOn(subscriptionId, date)
@@ -66,24 +58,30 @@ namespace fyp2.Controllers
             return rows;
         }
 
-        // 📱 USED IN SCREEN: Provider Record Calendar -> Request Delivery Change (ResidentSubscriptionDetailView)
-        // PURPOSE: Ek delivery date ke liye change/skip draft se Visitor approval request banao.
-        // DATA SOURCE: Caller arguments (int subscriptionId, DateTime date, bool isSkipped, decimal? quantity, string? notes) deta hai. SQL data Subscription, Attendance, User, ServiceProvider, Notification se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → RequestAdjustment, ServiceDayEditor.jsx → ServiceDayEditor, ServiceDayEditor.jsx → submit, useCommunityData.js → useCommunityData, useCommunityData.js → sendDayChange, communityService.js → requestServiceDayChange.
+        // Resident ki proposed delivery changes save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> RequestAdjustmentAttendance(int subscriptionId, DateTime date, bool isSkipped, decimal? quantity, string? notes)
         {
             if (date.Date < _clock.Today)
+            {
                 throw new InvalidOperationException("Past dates cannot be changed.");
+            }
 
             await using var transaction = await _context.Database.BeginTransactionAsync();
             var subscription = await LockSubscription(subscriptionId)
                 ?? throw new InvalidOperationException("Subscription not found.");
             if (!string.Equals(subscription.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+            {
                 throw new InvalidOperationException("Only active subscriptions can be changed.");
+            }
             if (!IsScheduledForDate(subscription.Schedule, date))
+            {
                 throw new InvalidOperationException("Service is not scheduled for this date according to the subscription schedule.");
+            }
             if (subscription.StartDate.Date > date.Date)
+            {
                 throw new InvalidOperationException("Cannot adjust dates before the subscription start date.");
+            }
 
             var attendanceQuery = AttendanceOn(subscriptionId, date);
             await attendanceQuery.ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, a => a.Status));
@@ -93,9 +91,13 @@ namespace fyp2.Controllers
                 string status = existing.Status.ToUpperInvariant();
                 string visit = (existing.VisitStatus ?? "").ToUpperInvariant();
                 if (status == "PRESENT" || visit is "COMPLETED" or "ARRIVED")
+                {
                     throw new InvalidOperationException("This service has already been received and can no longer be changed.");
+                }
                 if (status == "OUT_OF_STATION")
+                {
                     throw new InvalidOperationException("This day is marked out of station. Change the out-of-station period first.");
+                }
             }
 
             var attendance = existing ?? new Attendance { SubscriptionId = subscriptionId, AttendanceDate = date.Date };
@@ -105,7 +107,10 @@ namespace fyp2.Controllers
             attendance.RequestedNotes = notes;
             attendance.RequestedAt = _clock.Now;
             attendance.MarkedBy = "RESIDENT";
-            if (existing == null) _context.AttendanceRecords.Add(attendance);
+            if (existing == null)
+            {
+                _context.AttendanceRecords.Add(attendance);
+            }
 
             string residentName = await _context.Users.Where(u => u.UserId == subscription.ResidentId)
                 .Select(u => u.UserName).FirstOrDefaultAsync() ?? "Resident";
@@ -125,32 +130,40 @@ namespace fyp2.Controllers
             return existing == null ? 1 : 2;
         }
 
-        // 📱 USED IN SCREEN: Resident Record Calendar -> Accept / Counter / Decline Change (ResidentRecordDetailView)
-        // PURPOSE: Pending day adjustment par decision bhejo aur updated attendance/notification data lao.
-        // DATA SOURCE: Caller arguments (int subscriptionId, DateTime date, string action, decimal? counterQuantity = null, string? counterNotes = null) deta hai. SQL data Subscription, Attendance, Notification se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → RespondAdjustment, useCommunityData.js → useCommunityData, useCommunityData.js → respondToDayChange, communityService.js → replyToServiceDayChange.
+        // Delivery change request ka response ya counter offer save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> RespondAdjustmentAttendance(int subscriptionId, DateTime date, string action, decimal? counterQuantity = null, string? counterNotes = null)
         {
             string response = (action ?? "").Trim().ToUpperInvariant();
             if (response is not ("ACCEPT" or "COUNTER" or "DECLINE"))
+            {
                 throw new ArgumentException("Action must be ACCEPT, COUNTER, or DECLINE.");
+            }
 
             await using var transaction = await _context.Database.BeginTransactionAsync();
             var subscription = await LockSubscription(subscriptionId)
                 ?? throw new InvalidOperationException("Subscription not found.");
             if (!string.Equals(subscription.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+            {
                 throw new InvalidOperationException("Subscription is not active.");
+            }
             if (subscription.StartDate.Date > date.Date)
+            {
                 throw new InvalidOperationException("Cannot respond to adjustment for a date before subscription start date.");
+            }
             if (!IsScheduledForDate(subscription.Schedule, date))
+            {
                 throw new InvalidOperationException("Service is not scheduled for this date.");
+            }
 
             var attendanceQuery = AttendanceOn(subscriptionId, date);
             await attendanceQuery.ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, a => a.Status));
             var attendance = await attendanceQuery.AsTracking().FirstOrDefaultAsync()
                 ?? throw new InvalidOperationException("No adjustment request found for this date.");
             if (attendance.VisitStatus?.ToUpperInvariant() is not ("REQUESTED" or "COUNTER_OFFER"))
+            {
                 throw new InvalidOperationException("There is no pending adjustment request for this date.");
+            }
 
             string message;
             if (response == "COUNTER")
@@ -188,11 +201,13 @@ namespace fyp2.Controllers
             attendance.MarkedBy = "PROVIDER";
             attendance.MarkedAt = _clock.Now;
             if (subscription.ResidentId > 0)
+            {
                 _context.Notifications.Add(new Notification
                 {
                     UserId = subscription.ResidentId, Title = "Service Request Update",
                     Message = message, Type = "REQUEST"
                 });
+            }
 
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -200,15 +215,16 @@ namespace fyp2.Controllers
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Resident attaches specific delivery instructions for a date
-        // 📱 USED IN SCREEN: Resident Home -> Inline Delivery Instruction Box (ResidentHomeView)
-        // PURPOSE: Resident ki selected service aur date ke liye note type karke save karo aur Visitor ko dikhayo.
-        // DATA SOURCE: Caller arguments (int subscriptionId, DateTime date, string instructions) deta hai. SQL data Attendance se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → SaveInstructions, DeliveryInstruction.jsx → DeliveryInstruction, useCommunityData.js → useCommunityData, useCommunityData.js → saveNote, communityService.js → saveResidentNote.
+        // Ek visit ki delivery instructions save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> SaveInstructionsAttendance(int subscriptionId, DateTime date, string instructions)
         {
             var attendance = AttendanceOn(subscriptionId, date);
             int updated = await attendance.ExecuteUpdateAsync(u => u.SetProperty(a => a.Instructions, instructions));
-            if (updated > 0) return updated;
+            if (updated > 0)
+            {
+                return updated;
+            }
 
             bool inserted = await TryInsertAttendance(new Attendance
             {
@@ -216,11 +232,15 @@ namespace fyp2.Controllers
             });
             return inserted ? 1 : await attendance.ExecuteUpdateAsync(u => u.SetProperty(a => a.Instructions, instructions));
         }
+        // Subscription aur date se attendance records filter karta hai.
+        // Endpoint: Backend helper.
         private IQueryable<Attendance> AttendanceOn(int subscriptionId, DateTime date)
         {
             return _context.AttendanceRecords.Where(a => a.SubscriptionId == subscriptionId && a.AttendanceDate == date.Date);
         }
 
+        // Attendance change se pehle subscription row lock karta hai.
+        // Endpoint: Backend helper.
         private async Task<Subscription?> LockSubscription(int subscriptionId)
         {
             var subscriptions = _context.Subscriptions.Where(s => s.SubscriptionId == subscriptionId);
@@ -228,6 +248,8 @@ namespace fyp2.Controllers
             return await subscriptions.FirstOrDefaultAsync();
         }
 
+        // Nayi attendance row save karta hai aur duplicate row handle karta hai.
+        // Endpoint: Backend helper.
         private async Task<bool> TryInsertAttendance(Attendance attendance)
         {
             _context.AttendanceRecords.Add(attendance);

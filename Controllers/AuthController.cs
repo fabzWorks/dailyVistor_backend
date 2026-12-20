@@ -1,9 +1,5 @@
 // Login aur signup request read karke user account verify ya create karta hai.
 
-// 🎓 BEGINNER GUIDE — CONTROLLER: AuthController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-
 using Microsoft.EntityFrameworkCore;
 using fyp2.Data;
 using Microsoft.AspNetCore.Mvc;
@@ -11,7 +7,6 @@ using System.Text.Json;
 
 namespace fyp2.Controllers
 {
-    // 🔐 AUTH CONTROLLER (/api/auth)
     // Manages user registration, sign in, role detection, and session initialization
     [ApiController]
     [Route("api/[controller]")]
@@ -23,6 +18,7 @@ namespace fyp2.Controllers
         private readonly AppDbContext _context;
 
         // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_AUTH_CONTROLLER
+        // Controller ko uski database aur service dependencies deta hai.
         public AuthController(
             UserController userController,
             AddressController addressController,
@@ -36,16 +32,17 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_AUTH_CONTROLLER
 
-        // 📌 ENDPOINT 1: Register / Sign up a new Resident or Visitor
-        // 🔗 ROUTES: POST /api/auth/register, POST /api/residents/signup, POST /api/visitors/signup
         // 📥 INPUT: JSON body with userName, userEmail, userPassword, role, contactNo, coordinates
-        // 💾 DATABASE:
         //      1. INSERT into User table
         //      2. If coordinates provided -> INSERT into Address table
         //      3. If role is PROVIDER -> INSERT into ServiceProvider table
-        // 📤 OUTPUT: 200 OK with new userId, token, and user profile
-        // 📱 USED IN SCREEN: Register Screen (RegisterView)
         // SEARCH ID: AUTH_SIGNUP
+        // Account create karta hai aur role ke mutabiq address aur provider setup save karta hai.
+        // Frontend: Unified Signup.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/auth/register
+        // Endpoint: POST /api/residents/signup
+        // Endpoint: POST /api/visitors/signup
         [HttpPost("register")]
         [HttpPost("/api/residents/signup")]
         [HttpPost("/api/visitors/signup")]
@@ -132,13 +129,14 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: AUTH_SIGNUP
 
-        // 📌 ENDPOINT 2: User Login (Resident or Visitor)
-        // 🔗 ROUTES: POST /api/auth/login, POST /api/residents/login, POST /api/visitors/login
         // 📥 INPUT: JSON body with email and password
-        // 💾 DATABASE: SELECT from User WHERE user_email = @email AND user_password = @password
-        // 📤 OUTPUT: 200 OK with user object, token, and role (or 401 Unauthorized)
-        // 📱 USED IN SCREEN: Login Screen (LoginView) & Landing Quick Demo (LandingView)
         // SEARCH ID: AUTH_LOGIN
+        // Credentials verify karke signed-in user ki details deta hai.
+        // Frontend: Unified Login.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/auth/login
+        // Endpoint: POST /api/residents/login
+        // Endpoint: POST /api/visitors/login
         [HttpPost("login")]
         [HttpPost("/api/residents/login")]
         [HttpPost("/api/visitors/login")]
@@ -205,6 +203,8 @@ namespace fyp2.Controllers
 
         // 🛠️ HELPER FUNCTION: Read string parameter safely from JSON
         // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_GET_STRING
+        // JSON se diye gaye naam ki text value parhta hai.
+        // Endpoint: Backend helper.
         private static string GetString(JsonElement body, params string[] names)
         {
             foreach (var n in names)

@@ -1,9 +1,5 @@
 // Time-away plan, coverage response aur cancellation ke API routes.
 
-// 🎓 BEGINNER GUIDE — CONTROLLER: OutOfStationController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-
 using Microsoft.EntityFrameworkCore;
 using fyp2.Models;
 using fyp2.Data;
@@ -11,7 +7,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace fyp2.Controllers
 {
-    // 🏖️ OUT OF STATION CONTROLLER (/api/outofstation)
     // Endpoints for resident vacations (Pause or Alternate) & provider leave
     [ApiController]
     [Route("api/[controller]")]
@@ -21,18 +16,18 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_OUT_OF_STATION_CONTROLLER_OUT_OF_STATION_CONTROLLER_OUT_OF_STATION_CONTROLLER
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public OutOfStationController(AppDbContext context)
         {
             _context = context;
         }
         // SEARCH ID: BACKEND_OUT_OF_STATION_CONTROLLER_OUT_OF_STATION_CONTROLLER_OUT_OF_STATION_CONTROLLER
 
-        // 📌 WHAT THIS ENDPOINT DOES: Gets active vacation periods for a user.
-        // 🔗 ROUTE: GET /api/outofstation/user/1
-        // 📥 INPUTS: userId.
-        // 📤 RETURNS: Array of vacation dates and assigned alternates.
-        // 📱 USED IN SCREEN: Resident Schedule & Home (ResidentScheduleView, ResidentHomeView) & Visitor Schedule & Home (VisitorScheduleView, VisitorHomeView)
         // SEARCH ID: OOS_DATA_RELOAD
+        // User ke Out of Station periods deta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/outofstation/user/{userId}
         [HttpGet("user/{userId}")]
         public async Task<IActionResult> GetByUser(int userId)
         {
@@ -41,16 +36,13 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: OOS_DATA_RELOAD
 
-        // 📌 WHAT THIS ENDPOINT DOES: Sets vacation dates and chooses Pause or Alternate.
-        // 🔗 ROUTE: POST /api/outofstation
-        // 📥 INPUTS: userId, userRole, startDate, endDate, action ('PAUSE'/'ALTERNATE'), alternateId, subscriptionId.
-        // 💾 SAVES: Writes to OutOfStation table (per-subscription when subscriptionId is provided).
-        // 📤 RETURNS: The new oosId.
-        // 📱 USED IN SCREEN: Resident Schedule -> Out of Station Modal & Visitor Schedule -> Set Out of Station Modal
         // SEARCH ID: OOS_API_CALL
         // RELATED SEARCH ID: OOS_DATABASE_SAVE
+        // Selected dates ke liye service pause ya alternate coverage period save karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/outofstation
         [HttpPost]
-        // Dates aur delivery decisions parh kar time-away plan repository ko save karne deta hai.
         public async Task<IActionResult> Create(
             int userId,
             string userRole,
@@ -77,12 +69,12 @@ namespace fyp2.Controllers
         // SEARCH ID: OOS_API_CALL
         // RELATED SEARCH ID: OOS_DATABASE_SAVE
 
-        // 📌 WHAT THIS ENDPOINT DOES: Responds (Accept/Decline) to an out-of-station request.
-        // 🔗 ROUTE: POST /api/outofstation/respond
-        // 📥 INPUTS: oosId, alternateUserId, action ('ACCEPT'/'DECLINE').
-        // 📱 USED IN SCREEN: Resident Notifications & Visitor Notifications -> Accept / Decline Out of Station Coverage Request
         // SEARCH ID: OOS_REQUEST_ACCEPT
         // RELATED SEARCH ID: OOS_REQUEST_REJECT
+        // Assigned alternate ka coverage request par jawab save karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/outofstation/respond
         [HttpPost("respond")]
         public async Task<IActionResult> Respond(int oosId, int alternateUserId, string action)
         {
@@ -96,13 +88,11 @@ namespace fyp2.Controllers
         // SEARCH ID: OOS_REQUEST_ACCEPT
         // RELATED SEARCH ID: OOS_REQUEST_REJECT
 
-        // 📌 WHAT THIS ENDPOINT DOES: Cancels a vacation period.
-        // 🔗 ROUTE: DELETE /api/outofstation/1?userId=1
-        // 📥 INPUTS: id, userId.
-        // 💾 SAVES: Marks status as 'CANCELLED' in OutOfStation table.
-        // 📤 RETURNS: Success message.
-        // 📱 USED IN SCREEN: Resident & Visitor Home/Schedule -> Cancel / Resume Services Button
         // SEARCH ID: OOS_CANCEL
+        // User ka Out of Station period cancel karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: DELETE /api/outofstation/{id}
         [HttpDelete("{id}")]
         public async Task<IActionResult> Cancel(int id, int userId)
         {
@@ -116,12 +106,19 @@ namespace fyp2.Controllers
         // SEARCH ID: OOS_CANCEL
 
         // SEARCH ID: OOS_NOTIFICATION_SEND
+        // User ki alternate-coverage assignments aur decisions list karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/outofstation/delegations/{userId:int}
         [HttpGet("delegations/{userId:int}")]
-        public async Task<IActionResult> GetDelegations(int userId) =>
-            Ok(await GetDelegationsOutOfStationRequest(userId));
+        public async Task<IActionResult> GetDelegations(int userId)
+        {
+            return Ok(await GetDelegationsOutOfStationRequest(userId));
+        }
         // SEARCH ID: OOS_NOTIFICATION_SEND
 
-        // 📱 USED IN SCREEN: Automatic Expiration on Home, Schedule & Out of Station Loads
+        // End date guzarne wali out-of-station entries expire karta hai.
+        // Endpoint: Backend helper.
         private async Task ExpireOldOutOfStation()
         {
             try
@@ -134,7 +131,8 @@ namespace fyp2.Controllers
             catch { }
         }
 
-        // 📱 USED IN SCREEN: Resident Schedule/Home & Visitor Schedule/Home (Active OOS Banner & Per-Subscription Decisions)
+        // User ki out-of-station entries aur related details parhta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetByUserOutOfStationRequest(int userId)
         {
             await ExpireOldOutOfStation();
@@ -227,7 +225,8 @@ namespace fyp2.Controllers
             return result;
         }
 
-        // 📱 USED IN SCREEN: Resident & Visitor Home/Schedule -> Cancel Out of Station & Notify Affected Users
+        // User ki out-of-station entry cancel karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> CancelOutOfStationRequest(int oosId, int userId)
         {
 
@@ -358,6 +357,8 @@ namespace fyp2.Controllers
             return affected;
         }
 
+        // User ko di hui alternate delivery assignments parhta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetDelegationsOutOfStationRequest(int userId)
         {
             await ExpireOldOutOfStation();

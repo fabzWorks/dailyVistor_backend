@@ -1,9 +1,3 @@
-// User profile parhne aur edit karne ke API routes.
-
-// 🎓 BEGINNER GUIDE — CONTROLLER: UserController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-
 using Microsoft.EntityFrameworkCore;
 using fyp2.Models;
 using fyp2.Data;
@@ -12,29 +6,42 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace fyp2.Controllers
 {
-    // 👤 USER CONTROLLER (/api/user)
-    // Endpoints for user profiles, settings, and proximity alert radius
+    // User =>profiles banata, parhta, update aur delete karta hai.
+    // Profile reads mein addresses aur resident subscriptions bhi milti hain.
+    // 1.GetAll (GET /api/user) /test ki Users List se call hota hai
+    //   smart-visitor-next/src/app/test/page.jsx.
+
+    // 2.GetById (GET /api/user/{id}) Resident aur Visitor dashboards mein profile load karta hai
+    //   smart-visitor-next/src/global/components/DashboardPage/DashboardPage.jsx aur
+    //   smart-visitor-next/src/global/components/EditProfile/EditProfile.jsx.
+
+    // 3.UpdateFullProfile (PUT /api/user/{id}/profile) shared EditProfile se call hota hai
+    //   jo ResidentProfile aur VisitorProfile dono kholte hain.
+
+    // 4.Signup (src/app/auth/components/signup/UnifiedSignup.jsx) AuthController.Register
+    //   ke zariye CreateUser helper tak jata hai. Create ka POST /api/user alag endpoint hai.
+
+    // 5.Update basic profile fields save karta hai, Delete user remove karta hai,
+    //   aur UpdateRadius proximity-alert radius save karta hai. Current web screens
+    //   mein Create, Update, Delete ya UpdateRadius ke direct API calls nahi mile.
+    // UpdateUser helper ko Update aur UpdateFullProfile dono use karte hain.
+    // Controller actions aur frontend files ki mapping README-CONTROLLERS.md mein hai.
     [ApiController]
     [Route("api/[controller]")]
     public partial class UserController : ControllerBase
     {
 
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_USER_CONTROLLER
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public UserController(AppDbContext context)
         {
             _context = context;
         }
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_USER_CONTROLLER
 
-        // 📌 ENDPOINT 1: Create a user
-        // 🔗 ROUTE: POST /api/user
-        // 📥 INPUT: userName, userEmail, userPassword, role
-        // 💾 DATABASE: INSERT into User table
-        // 📤 OUTPUT: 201 Created with userId
-        // 📱 USED IN SCREEN: Register Screen (RegisterView)
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_CREATE
+        // Email aur password validate karke user account create karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/user
         [HttpPost]
         public async Task<IActionResult> Create(string userName, string userEmail, string userPassword, string role = "RESIDENT", string? gender = null, string? contactNo = null, string? userImage = null)
         {
@@ -52,19 +59,17 @@ namespace fyp2.Controllers
             int id = await CreateUser(userName, userEmail, userPassword, role, gender, contactNo, userImage);
             return CreatedAtAction(nameof(GetById), new { id }, new { message = "User created successfully", userId = id });
         }
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_CREATE
 
-        // 📌 ENDPOINT 2: Get all users
-        // 🔗 ROUTE: GET /api/user
-        // 📥 INPUT: None
-        // 💾 DATABASE: SELECT * FROM User
-        // 📤 OUTPUT: List of user profiles
-        // 📱 USED IN SCREEN: Resident Profile -> Add Neighbor & Visitor Profile -> Find Nearby Co-workers (ResidentProfileView, VisitorProfileView)
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_GET_ALL
+        // Users ki list profile fields, addresses aur resident subscriptions ke saath deta hai.
+        // Frontend: Users List (/test).
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/user
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
             var users = await _context.Users
+                .AsNoTracking()
+                .AsSplitQuery()
                 .OrderBy(u => u.UserId)
                 .Select(u => new
                 {
@@ -76,20 +81,24 @@ namespace fyp2.Controllers
                     role = u.Role,
                     user_image = u.UserImage,
                     alert_radius_meters = u.AlertRadiusMeters,
-                    created_at = u.CreatedAt
+                    created_at = u.CreatedAt,
+                    addresses = _context.Addresses
+                        .Where(a => a.UserId == u.UserId)
+                        .OrderByDescending(a => a.AddressId)
+                        .ToList(),
+                    subscriptions = _context.Subscriptions
+                        .Where(s => s.ResidentId == u.UserId)
+                        .OrderByDescending(s => s.SubscriptionId)
+                        .ToList()
                 })
                 .ToListAsync();
             return Ok(users);
         }
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_GET_ALL
 
-        // 📌 ENDPOINT 3: Get 1 user by ID
-        // 🔗 ROUTE: GET /api/user/{id}
-        // 📥 INPUT: id (user_id)
-        // 💾 DATABASE: SELECT FROM User WHERE user_id = @id
-        // 📤 OUTPUT: User profile or 404
-        // 📱 USED IN SCREEN: Resident Profile (ResidentProfileView) & Visitor Profile (VisitorProfileView)
-        // SEARCH ID: PROFILE_LOAD
+        // Ek user ki profile, addresses aur resident subscriptions deta hai.
+        // Frontend: Resident / Visitor Dashboard, Shared Edit Profile.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/user/{id}
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
@@ -104,7 +113,17 @@ namespace fyp2.Controllers
                     gender = u.Gender,
                     contactNo = u.ContactNo,
                     userImage = u.UserImage,
-                    alertRadiusMeters = u.AlertRadiusMeters ?? 200
+                    alertRadiusMeters = u.AlertRadiusMeters ?? 200,
+
+                    addresses = _context.Addresses
+                        .Where(a => a.UserId == u.UserId)
+                        .OrderByDescending(a => a.AddressId)
+                        .ToList(),
+
+                    subscriptions = _context.Subscriptions
+                        .Where(s => s.ResidentId == u.UserId)
+                        .OrderByDescending(s => s.SubscriptionId)
+                        .ToList()
                 })
                 .FirstOrDefaultAsync();
 
@@ -115,15 +134,10 @@ namespace fyp2.Controllers
 
             return Ok(user);
         }
-        // SEARCH ID: PROFILE_LOAD
 
-        // 📌 ENDPOINT 4: Update basic user fields
-        // 🔗 ROUTE: PUT /api/user/{id}
-        // 📥 INPUT: id, userName, gender, contactNo, userImage
-        // 💾 DATABASE: UPDATE User table
-        // 📤 OUTPUT: Success message
-        // 📱 USED IN SCREEN: Edit Profile Screen (RegisterView isEditMode: true)
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_UPDATE
+        // User ka naam, gender, contact aur profile image update karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: PUT /api/user/{id}
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, string userName, string? gender = null, string? contactNo = null, string? userImage = null)
         {
@@ -134,18 +148,11 @@ namespace fyp2.Controllers
             }
             return Ok(new { message = "User updated successfully" });
         }
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_UPDATE
 
-        // 📌 ENDPOINT 5: Update full profile (User + Address + Provider info)
-        // 🔗 ROUTE: PUT /api/user/{id}/profile
-        // 📥 INPUT: id, name, email, password, gender, contactNo, address details, GPS coordinates
-        // 💾 DATABASE:
-        //    1. Updates User table
-        //    2. Upserts Address table
-        //    3. Updates ServiceProvider table (if provider)
-        // 📤 OUTPUT: Updated profile object
-        // 📱 USED IN SCREEN: Edit Profile & Change Location (RegisterView, ResidentProfileView, VisitorProfileView)
-        // SEARCH ID: PROFILE_EDIT
+        // Profile aur optional password update karta hai. Diye gaye data par address aur provider settings bhi save karta hai.
+        // Frontend: Shared Edit Profile.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: PUT /api/user/{id}/profile
         [HttpPut("{id}/profile")]
         public async Task<IActionResult> UpdateFullProfile(
             int id,
@@ -170,14 +177,14 @@ namespace fyp2.Controllers
             if (credentials?.NewPassword is { } newPassword)
             {
                 if (newPassword.Length < 6 || string.IsNullOrWhiteSpace(newPassword))
+                {
                     return BadRequest(new { message = "New password must be at least 6 characters long." });
+                }
                 userPassword = newPassword;
             }
 
-            // 1. Update User table
             await UpdateUser(id, userName, userEmail, userPassword, gender, contactNo);
 
-            // 2. Update Address if coordinates or addressLine/area are provided
             if (addressController != null && (latitude.HasValue || !string.IsNullOrWhiteSpace(area) || !string.IsNullOrWhiteSpace(addressLine)))
             {
                 decimal lat = latitude ?? 33.65411671m;
@@ -195,7 +202,6 @@ namespace fyp2.Controllers
                 );
             }
 
-            // 3. Update ServiceProvider if serviceId or serviceRadiusKm provided
             if (providerController != null && (serviceId.HasValue || serviceRadiusKm.HasValue))
             {
                 int radius = serviceRadiusKm ?? 5;
@@ -253,15 +259,10 @@ namespace fyp2.Controllers
                 address = addressObj
             });
         }
-        // SEARCH ID: PROFILE_EDIT
 
-        // 📌 ENDPOINT 6: Delete user
-        // 🔗 ROUTE: DELETE /api/user/{id}
-        // 📥 INPUT: id
-        // 💾 DATABASE: DELETE FROM User WHERE user_id = @id
-        // 📤 OUTPUT: Success message
-        // 📱 USED IN SCREEN: Admin / Account Deletion
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_DELETE
+        // User ID se account delete karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: DELETE /api/user/{id}
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
@@ -272,15 +273,10 @@ namespace fyp2.Controllers
             }
             return Ok(new { message = "User deleted successfully" });
         }
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_DELETE
 
-        // 📌 ENDPOINT 7: Update resident proximity alert radius
-        // 🔗 ROUTE: PUT /api/user/{id}/radius?meters=200
-        // 📥 INPUT: id, meters
-        // 💾 DATABASE: UPDATE User SET alert_radius_meters = @meters
-        // 📤 OUTPUT: Success message and new radius
-        // 📱 USED IN SCREEN: Resident Profile -> Proximity Alert Radius (ResidentProfileView)
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_UPDATE_RADIUS
+        // User ke proximity-alert radius ko meters mein save karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: PUT /api/user/{id}/radius
         [HttpPut("{id}/radius")]
         public async Task<IActionResult> UpdateRadius(int id, int meters)
         {
@@ -288,13 +284,9 @@ namespace fyp2.Controllers
                 .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.AlertRadiusMeters, meters));
             return Ok(new { message = "Alert radius updated successfully", radiusMeters = meters });
         }
-        // SEARCH ID: BACKEND_USER_CONTROLLER_USER_CONTROLLER_UPDATE_RADIUS
 
-        // 📌 FUNCTION 1: Create a new user account
-        // 📥 INPUT: userName, userEmail, userPassword, role ('RESIDENT'/'PROVIDER'), contactNo
-        // 💾 DATABASE: INSERT into User table
-        // 📤 OUTPUT: The newly generated user_id
-        // 📱 USED IN SCREEN: Register Screen (RegisterView)
+        // Naya user account database mein save karta hai.
+        // Endpoint: Backend helper.
         internal async Task<int> CreateUser(string userName, string userEmail, string userPassword, string role, string? gender = null, string? contactNo = null, string? userImage = null)
         {
             var user = new UserProfile
@@ -307,10 +299,8 @@ namespace fyp2.Controllers
             return user.UserId;
         }
 
-        // 📌 FUNCTION 5: Update user profile fields
-        // 📥 INPUT: id, userName, userEmail, userPassword, gender, contactNo, userImage
-        // 💾 DATABASE: UPDATE User table
-        // 📤 OUTPUT: Rows affected (1)
+        // User ki profile fields database mein update karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> UpdateUser(int id, string userName, string? userEmail = null, string? userPassword = null, string? gender = null, string? contactNo = null, string? userImage = null)
         {
             return await _context.Users.Where(u => u.UserId == id)

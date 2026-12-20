@@ -1,18 +1,3 @@
-// =====================================================
-// FILE: ProjectClockController.cs
-// PURPOSE: Backend ki simulated ya normal clock reading ko screens aur date queries ke liye synchronize karo.
-// SCREEN / FEATURE: Project clock
-// PARENT / CALLER: Program.cs aur ASP.NET route dispatch
-// RELATED FRONTEND: ProjectClockControl.jsx, useProjectClock.js, projectClock.js
-// BACKEND CONTROLLER: ProjectClockController.cs
-// BACKEND REPOSITORY: —
-// DATABASE TABLES: —
-// API ENDPOINTS: GET /api/project-clock, PUT /project-clock/settings
-// FUNCTIONALITIES: GetClock, SetClock, IsLocalHost, ReadClock, ClockInput
-// COMMON CHANGES: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-// OFFLINE INDEX: PROJECT_OFFLINE_GUIDE.md. Ctrl + Shift + F se SEARCH ID dhoondo.
-// =====================================================
-
 using fyp2.Models;
 using System.Globalization;
 using System.Net;
@@ -23,38 +8,34 @@ namespace fyp2.Controllers;
 
 [ApiController]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class ProjectClockController(ProjectClock clock) : ControllerBase
+public sealed class ProjectClockController : ControllerBase
 {
-    // =====================================================
-    // START TASK: PROJECT CLOCK / GET CLOCK
+    private readonly ProjectClock _clock;
+
+    // Project clock set karta hai.
+    public ProjectClockController(ProjectClock clock)
+    {
+        _clock = clock;
+    }
+
     // SEARCH ID: PROJECT_CLOCK
-    // =====================================================
-    // PURPOSE: Backend ki simulated ya normal clock reading ko screens aur date queries ke liye synchronize karo.
-    // DATA SOURCE: GET /api/project-clock → (). ASP.NET route/query ya complex model ki inferred binding use karta hai.
-    // WORKING: Current project clock reading ReadClock se le kar Ok response mein frontend ko do.
-    // RELATED FILES: ProjectClockController.cs → ReadClock, ProjectClock.cs → Read, ProjectClockControl.jsx → ProjectClockControl, useProjectClock.js → ProjectClockSync, useProjectClock.js → useEffect, useProjectClock.js → useProjectClockReady.
-    // MODIFICATION GUIDE: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-    // REUSE GUIDE: Isi service/controller pattern mein params/body, result aur error branches match karke naya task joro.
-    // =====================================================
+    // Current project date/time aur clock mode deta hai.
+    // Frontend: Project Clock Sync.
+    // Base URL: http://127.0.0.1:5298
+    // Endpoint: GET /api/project-clock
     [HttpGet("/api/project-clock")]
-    public IActionResult GetClock() => Ok(ReadClock());
-    // =====================================================
-    // END TASK: PROJECT CLOCK / GET CLOCK
+    public IActionResult GetClock()
+    {
+        return Ok(ReadClock());
+    }
     // SEARCH ID: PROJECT_CLOCK
-    // =====================================================
 
     // Both local frontends can update the shared clock.
-    // =====================================================
-    // START TASK: PROJECT CLOCK / SET CLOCK
     // SEARCH ID: PROJECT_CLOCK
-    // =====================================================
-    // PURPOSE: Backend ki simulated ya normal clock reading ko screens aur date queries ke liye synchronize karo.
-    // DATA SOURCE: PUT /project-clock/settings → (ClockInput input). ASP.NET route/query ya complex model ki inferred binding use karta hai.
-    // WORKING: Received clock configuration ko project-clock settings flow mein apply karo aur latest clock reading response mein do.
-    // RELATED FILES: ProjectClockController.cs → IsLocalHost, ProjectClockController.cs → ReadClock, ProjectClock.cs → Read, ProjectClockControl.jsx → ProjectClockControl, useProjectClock.js → ProjectClockSync, useProjectClock.js → useEffect.
-    // MODIFICATION GUIDE: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-    // REUSE GUIDE: Isi service/controller pattern mein params/body, result aur error branches match karke naya task joro.
-    // =====================================================
+    // Local settings se simulated time set ya normal clock restore karta hai.
+    // Frontend: Project Clock Control.
+    // Base URL: http://127.0.0.1:5298
+    // Endpoint: PUT /project-clock/settings
     [HttpPut("/project-clock/settings")]
     public IActionResult SetClock(ClockInput input)
     {
@@ -80,50 +61,29 @@ public sealed class ProjectClockController(ProjectClock clock) : ControllerBase
             localTime = parsed;
         }
 
-        clock.Set(localTime);
+        _clock.Set(localTime);
         return Ok(ReadClock());
     }
-    // =====================================================
-    // END TASK: PROJECT CLOCK / SET CLOCK
     // SEARCH ID: PROJECT_CLOCK
-    // =====================================================
 
-    // =====================================================
-    // START TASK: IS LOCAL HOST
     // SEARCH ID: BACKEND_PROJECT_CLOCK_CONTROLLER_PROJECT_CLOCK_CONTROLLER_IS_LOCAL_HOST
-    // =====================================================
-    // PURPOSE: Is Local Host ka backend qadam chalana.
-    // DATA SOURCE: Caller arguments (string host) deta hai.
-    // WORKING: Return type bool.
-    // RELATED FILES: —.
-    // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-    // =====================================================
-    private static bool IsLocalHost(string host) =>
-        host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-        || (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address));
-    // =====================================================
-    // END TASK: IS LOCAL HOST
+    // Check karta hai ke host local computer hai.
+    // Endpoint: Backend helper.
+    private static bool IsLocalHost(string host)
+    {
+        return host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address));
+    }
     // SEARCH ID: BACKEND_PROJECT_CLOCK_CONTROLLER_PROJECT_CLOCK_CONTROLLER_IS_LOCAL_HOST
-    // =====================================================
 
-    // =====================================================
-    // START TASK: READ CLOCK
     // SEARCH ID: BACKEND_PROJECT_CLOCK_CONTROLLER_PROJECT_CLOCK_CONTROLLER_READ_CLOCK
-    // =====================================================
-    // PURPOSE: Read Clock ka backend qadam chalana.
-    // DATA SOURCE: Is method ka explicit parameter nahin.
-    // WORKING: Return type object.
-    // RELATED FILES: —.
-    // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-    // =====================================================
+    // Project clock ka time, time zone aur revision parhta hai.
+    // Endpoint: Backend helper.
     private object ReadClock()
     {
-        var reading = clock.Read();
+        var reading = _clock.Read();
         return new { localTime = reading.LocalTime, timeZone = ProjectClock.TimeZone, revision = reading.Revision };
     }
-    // =====================================================
-    // END TASK: READ CLOCK
     // SEARCH ID: BACKEND_PROJECT_CLOCK_CONTROLLER_PROJECT_CLOCK_CONTROLLER_READ_CLOCK
-    // =====================================================
 
 }

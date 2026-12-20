@@ -1,20 +1,6 @@
-// =====================================================
-// FILE: OutOfStationController.Create.cs
-// PURPOSE: Plan ko OutOfStation mein per subscription save karo aur alternate ho to coverage ka record taiyar karo. Coverage request aur status updates ka data notification list tak pohanchao. Purani ya already applied dates aur empty selection ke liye action ko roko jahan code mein checks lage hain.
-// SCREEN / FEATURE: Out of Station database save, Out of Station coverage notification, Out of Station date validation, Out of Station save request
-// PARENT / CALLER: OutOfStationController.cs, Program.cs dependency injection
-// RELATED FRONTEND: outOfStationApi.js, useCommunityData.js, communityService.js, CoverageRequestCard.jsx, OutOfStationCalendar.jsx, OutOfStationScreen.jsx, OutOfStationCalendar.jsx, VisitorSchedule.jsx
-// BACKEND CONTROLLER: OutOfStationController.cs
 // BACKEND DATA ACCESS: OutOfStationController.Create.cs, OutOfStationController.cs
-// DATABASE TABLES: Subscription, ServiceProvider, Service, User, Alternate, OutOfStation, Notification
-// API ENDPOINTS: POST /api/outofstation, GET /api/outofstation/delegations/{userId:int}, GET /api/outofstation/delegations/{id}
-// FUNCTIONALITIES: Create
-// COMMON CHANGES: Naya filter ya field ho to WHERE/SELECT/INSERT aur Dapper parameters match rakho. JOIN key ya transaction boundary badalne se ghalat ya adhoora data aa sakta hai.
 
 // Time-away plan ke pause aur redirect decisions save karta hai.
-
-// 🎓 BEGINNER GUIDE — OUT OF STATION REPOSITORY (CREATE LEAVE / REDIRECT)
-// 📖 Clean modular partial file so you can find & edit code in seconds!
 
 using fyp2.Models;
 using Microsoft.EntityFrameworkCore;
@@ -24,10 +10,8 @@ namespace fyp2.Controllers
 {
     public partial class OutOfStationController
     {
-        // PURPOSE: Plan ko OutOfStation mein per subscription save karo aur alternate ho to coverage ka record taiyar karo.
-        // DATA SOURCE: Caller arguments (             int userId,             string userRole,             DateTime startDate,             DateTime endDate,             string action,             int? alternateId,             int? subscriptionId = null) deta hai. SQL data Subscription, ServiceProvider, Service, User, Alternate, OutOfStation, Notification se aata ya us mein jata hai.
-        // WORKING: Plan ki role, subscription, dates aur linked alternate validate hoti hain. OutOfStation row pehle save hoti hai. Coverage aur affected users ki notifications ke liye alag INSERT calls chalti hain.
-        // RELATED FILES: OutOfStationController.cs → Create, outOfStationApi.js → saveResidentOos, useCommunityData.js → saveOutOfStation, communityService.js → createOutOfStation, OutOfStationController.cs → GetDelegations, OutOfStationController.cs → GetDelegations.
+        // Out-of-station dates aur pause ya alternate ka faisla save karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> InsertOutOfStationRequest(
             int userId,
             string userRole,
@@ -52,9 +36,7 @@ namespace fyp2.Controllers
                 throw new InvalidOperationException("Invalid Out of Station action. Use PAUSE or ALTERNATE.");
             }
 
-            // --------------------------------------------------------------------
             // STEP 0: VALIDATE SUBSCRIPTION OWNERSHIP (WHEN subscriptionId IS GIVEN)
-            // --------------------------------------------------------------------
             int? subResidentId = null;
             int? subProviderId = null;
             int? subServiceId = null;
@@ -108,9 +90,7 @@ namespace fyp2.Controllers
                 }
             }
 
-            // --------------------------------------------------------------------
             // STEP 1: RESOLVE & VALIDATE CONNECTED ALTERNATE (IF action == ALTERNATE)
-            // --------------------------------------------------------------------
             int? alternateUserId = null;
             int? validatedAltId = null;
 
@@ -124,10 +104,6 @@ namespace fyp2.Controllers
                 }
 
                 // Strictly verify the alternate belongs to this user and is ACTIVE
-                // PURPOSE: OOS LINKED ALTERNATE LOOKUP ka backend qadam trace karna.
-                // DATA SOURCE: Frontend-selected alternateId aur plan owner ka userId.
-                // WORKING: Alternate row se linked account ki detail verify hoti hai. Is identity se coverage recipient resolve hota hai.
-                // RELATED FILES: OutOfStationController.Create.cs → Create. Complete caller flow ke liye OOS_NEIGHBOUR_SELECTION search karo.
                 var altRecord = (dynamic?)await _context.Alternates
                     .Where(row => row.AlternateId == alternateId.Value && row.UserId == userId && row.Status.ToUpper() == "ACTIVE")
                     .Select(row => new
@@ -217,13 +193,7 @@ namespace fyp2.Controllers
                 }
             }
 
-            // --------------------------------------------------------------------
             // STEP 2: PER-SUBSCRIPTION OVERLAP CHECK
-            // --------------------------------------------------------------------
-            // PURPOSE: OOS ACTIVE PLAN LOOKUP ka backend qadam trace karna.
-            // DATA SOURCE: Create ke userId, subscription/date range aur action filters.
-            // WORKING: Query existing time-away plan check karti hai. Agla branch reused plan ya save path decide karta hai.
-            // RELATED FILES: OutOfStationController.Create.cs → Create. Complete caller flow ke liye OOS_DATABASE_SAVE search karo.
             var existingOos = (dynamic?)await _context.OutOfStationPeriods
                 .Where(row => row.UserId == userId && row.UserRole.ToUpper() == normalizedRole && new[] { "ACTIVE", "PENDING" }.Contains(row.Status) && ((subscriptionId == null) || (row.SubscriptionId == subscriptionId) || (row.SubscriptionId == null)) && (((startDate.Date >= row.StartDate && startDate.Date <= row.EndDate)) || ((endDate.Date >= row.StartDate && endDate.Date <= row.EndDate)) || ((row.StartDate >= startDate.Date && row.StartDate <= endDate.Date))))
                 .Select(row => new
@@ -262,13 +232,7 @@ namespace fyp2.Controllers
 
             string initialStatus = (normalizedAction == "ALTERNATE" && alternateUserId.HasValue) ? "PENDING" : "ACTIVE";
 
-            // --------------------------------------------------------------------
             // STEP 3: INSERT ROW INTO OUTOFSTATION TABLE
-            // --------------------------------------------------------------------
-            // PURPOSE: OOS PLAN INSERT ka backend qadam trace karna.
-            // DATA SOURCE: Validated dates, user role, subscription aur optional alternate ki resolved values.
-            // WORKING: INSERT per-plan decision aur status save karta hai. Inserted oosId notifications aur response ke liye use hota hai.
-            // RELATED FILES: OutOfStationController.Create.cs → Create. Complete caller flow ke liye OOS_DATABASE_SAVE search karo.
             var period = new OutOfStation
             {
                 UserId = userId, UserRole = normalizedRole, SubscriptionId = subscriptionId,
@@ -279,9 +243,7 @@ namespace fyp2.Controllers
             await _context.SaveChangesAsync();
             int oosId = period.OosId;
 
-            // --------------------------------------------------------------------
             // STEP 4: SEND TARGETED NOTIFICATIONS (PER SUBSCRIPTION)
-            // --------------------------------------------------------------------
             try
             {
                 string requesterName = await _context.Users

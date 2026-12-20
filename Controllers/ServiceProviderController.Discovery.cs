@@ -1,21 +1,6 @@
-// =====================================================
-// FILE: ServiceProviderController.Discovery.cs
-// PURPOSE: Resident ki location, service aur requested slots se available providers milao. Price list picker ko do.
-// SCREEN / FEATURE: Provider search
-// PARENT / CALLER: ServiceProviderController.cs, CatalogController.cs, Program.cs dependency injection
-// RELATED FRONTEND: RequestService.jsx, ProviderPicker.jsx, residentService.js
-// BACKEND CONTROLLER: ServiceProviderController.cs, CatalogController.cs
 // BACKEND DATA ACCESS: ServiceProviderController.Discovery.cs, ServiceProviderController.Helpers.cs, CatalogController.cs
-// DATABASE TABLES: Address, ServiceProvider, Service, User, Subscription, ServiceRequest, OutOfStation, Shift, ProviderPrice, Product
-// API ENDPOINTS: POST /api/serviceprovider/find-provider, POST /api/residents/find-provider, POST /api/serviceprovider/search, GET /api/serviceprovider/find-provider, GET /api/residents/find-provider, GET /api/catalog/providers/{id}/prices, GET /api/catalog/providers/{providerId}/prices
-// FUNCTIONALITIES: GetNearbyProviders, FindProviders
-// COMMON CHANGES: Naya filter ya field ho to WHERE/SELECT/INSERT aur Dapper parameters match rakho. JOIN key ya transaction boundary badalne se ghalat ya adhoora data aa sakta hai.
 
 // Resident ke address, products, schedule aur distance ke mutabiq providers dhoondta hai.
-
-// 🎓 BEGINNER GUIDE — REPOSITORIE: ServiceProviderController.Discovery.cs
-// 📖 Role in Architecture: Runs plain, readable MySQL SQL queries using Dapper to read/save data in the FYP2 database.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
 
 using Microsoft.EntityFrameworkCore;
 using fyp2.Data;
@@ -26,12 +11,8 @@ namespace fyp2.Controllers
     {
         // 📌 WHAT THIS FUNCTION DOES: Gets nearby providers within radius
         // 📥 INPUT: userId (resident ID), serviceId
-        // 💾 DATABASE: Simple queries + C# Haversine distance calculation (NO giant SQL joins!)
-        // 📤 OUTPUT: List of nearby providers sorted by distance
-        // 📱 USED IN SCREEN: New Subscription -> Find Providers Within Radius (RequestServiceView)
-        // PURPOSE: Resident ki location, service aur requested slots se available providers milao. Price list picker ko do.
-        // DATA SOURCE: Caller arguments (int userId, int serviceId) deta hai. SQL data Address, ServiceProvider, Service, User se aata ya us mein jata hai.
-        // RELATED FILES: ServiceProviderController.cs → GetNearby, ServiceProviderController.cs → FindProvider, ServiceProviderController.Helpers.cs → CalculateDistanceKm, ServiceProviderController.Helpers.cs → TryParseTime, ServiceProviderController.Helpers.cs → Overlaps, ServiceProviderController.Helpers.cs → ShiftMatchesDay.
+        // User ki location se qareebi providers dhoondta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetNearbyProviders(int userId, int serviceId)
         {
 
@@ -42,7 +23,10 @@ namespace fyp2.Controllers
                 .Select(row => new { latitude = row.Latitude, longitude = row.Longitude })
                 .FirstOrDefaultAsync();
 
-            if (resCoord == null) return Enumerable.Empty<dynamic>();
+            if (resCoord == null)
+            {
+                return Enumerable.Empty<dynamic>();
+            }
 
             decimal resLat = (decimal)resCoord.latitude;
             decimal resLon = (decimal)resCoord.longitude;
@@ -86,7 +70,10 @@ namespace fyp2.Controllers
                     .Select(row => new { area = row.Area, latitude = row.Latitude, longitude = row.Longitude })
                     .FirstOrDefaultAsync();
 
-                if (provCoord == null) continue;
+                if (provCoord == null)
+                {
+                    continue;
+                }
 
                 decimal provLat = (decimal)provCoord.latitude;
                 decimal provLon = (decimal)provCoord.longitude;
@@ -120,12 +107,8 @@ namespace fyp2.Controllers
 
         // 📌 WHAT THIS FUNCTION DOES: Finds available service providers nearby for a service.
         // 📥 INPUT: residentId, serviceType, selectedDays, fromTime, toTime, radiusKm.
-        // 💾 DATABASE: Simple queries + C# filtering for distance, shifts, and 6-resident capacity.
-        // 📤 OUTPUT: List of matched providers with distance, available slots, and capacity.
-        // 📱 USED IN SCREEN: ServiceProviderController.Discovery Backend Logic
-        // PURPOSE: Resident ki location, service aur requested slots se available providers milao. Price list picker ko do.
-        // DATA SOURCE: Caller arguments (             int residentId,              string serviceType,              List<string> selectedDays,              string fromTime,              string toTime,              int radiusKm,             List<string>? selectedProducts = null,             string? startDate = null) deta hai. SQL data Address, Subscription, ServiceRequest, ServiceProvider, OutOfStation, User, Shift, ProviderPrice, Product se aata ya us mein jata hai.
-        // RELATED FILES: ServiceProviderController.cs → FindProvider, ServiceProviderController.Helpers.cs → CalculateDistanceKm, ServiceProviderController.Helpers.cs → TryParseTime, ServiceProviderController.Helpers.cs → Overlaps, ServiceProviderController.Helpers.cs → ShiftMatchesDay, ServiceProviderController.Helpers.cs → DayMatches.
+        // Service, location aur shift se available providers dhoondta hai.
+        // Endpoint: Backend helper.
         private async Task<(bool residentFound, IEnumerable<dynamic> providers)> FindProviders(
             int residentId,
             string serviceType,
@@ -137,9 +120,7 @@ namespace fyp2.Controllers
             string? startDate = null)
         {
 
-            // -------------------------------------------------------------
             // STEP 1: GET RESIDENT'S GPS COORDINATES FROM DATABASE
-            // -------------------------------------------------------------
             var resCoord = (dynamic?)await _context.Addresses
                 .Where(row => row.UserId == residentId)
                 .OrderByDescending(row => row.AddressId)
@@ -156,7 +137,9 @@ namespace fyp2.Controllers
             try
             {
                 if (resCoord.latitude == null || resCoord.longitude == null)
+                {
                     return (false, Enumerable.Empty<dynamic>());
+                }
                 resLat = (decimal)resCoord.latitude;
                 resLon = (decimal)resCoord.longitude;
             }
@@ -165,9 +148,7 @@ namespace fyp2.Controllers
                 return (false, Enumerable.Empty<dynamic>());
             }
 
-            // -------------------------------------------------------------
             // STEP 2: RESOLVE SERVICE ID
-            // -------------------------------------------------------------
             int targetServiceId = 1;
             string cleanType = (serviceType ?? "Milkman").Trim().ToLowerInvariant();
 
@@ -192,9 +173,7 @@ namespace fyp2.Controllers
                 _ => "Milk Delivery"
             };
 
-            // -------------------------------------------------------------
             // STEP 3: GET EXCLUDED PROVIDER IDS (ALREADY SUBSCRIBED OR REQUESTED)
-            // -------------------------------------------------------------
             var activeSubProviderIds = (await _context.Subscriptions
                 .Where(row => row.ResidentId == residentId && row.ServiceId == targetServiceId && new[] { "ACTIVE", "PAUSED" }.Contains(row.Status))
                 .Select(row => row.ProviderId)
@@ -205,9 +184,7 @@ namespace fyp2.Controllers
                 .Select(row => row.ProviderId)
                 .ToListAsync()).ToHashSet();
 
-            // -------------------------------------------------------------
             // STEP 4: FETCH CANDIDATE PROVIDERS OFFERING THIS SERVICE
-            // -------------------------------------------------------------
             var allProviders = ((IEnumerable<dynamic>)await _context.ServiceProviders
                 .Where(row => row.ServiceId == targetServiceId)
                 .Select(row => new
@@ -229,13 +206,22 @@ namespace fyp2.Controllers
                 int provRadius = (int)sp.service_radius_km;
 
                 // 🚫 Filter 1: Resident cannot be their own provider
-                if (provUserId == residentId) continue;
+                if (provUserId == residentId)
+                {
+                    continue;
+                }
 
                 // 🚫 Filter 2: Exclude if already subscribed
-                if (activeSubProviderIds.Contains(provId)) continue;
+                if (activeSubProviderIds.Contains(provId))
+                {
+                    continue;
+                }
 
                 // 🚫 Filter 3: Exclude if pending request already sent
-                if (pendingReqProviderIds.Contains(provId)) continue;
+                if (pendingReqProviderIds.Contains(provId))
+                {
+                    continue;
+                }
 
                 // 🚫 Filter 4: Exclude if provider is on OutOfStation leave on requested start date or any selected delivery day
                 DateTime checkDate = _clock.Today;
@@ -275,7 +261,10 @@ namespace fyp2.Controllers
                         break;
                     }
                 }
-                if (isProvOos) continue;
+                if (isProvOos)
+                {
+                    continue;
+                }
 
                 // Look up User details
                 var user = (dynamic?)await _context.Users
@@ -290,7 +279,10 @@ namespace fyp2.Controllers
                     .Select(row => new { area = row.Area, latitude = row.Latitude, longitude = row.Longitude })
                     .FirstOrDefaultAsync();
 
-                if (addr == null) continue;
+                if (addr == null)
+                {
+                    continue;
+                }
 
                 decimal provLat;
                 decimal provLon;
@@ -298,10 +290,15 @@ namespace fyp2.Controllers
                 try
                 {
                     if (addr.latitude == null || addr.longitude == null)
+                    {
                         continue;
+                    }
                     provLat = (decimal)addr.latitude;
                     provLon = (decimal)addr.longitude;
-                    if (addr.area != null) provArea = (string)addr.area;
+                    if (addr.area != null)
+                    {
+                        provArea = (string)addr.area;
+                    }
                 }
                 catch
                 {
@@ -347,9 +344,7 @@ namespace fyp2.Controllers
                 return (true, Enumerable.Empty<dynamic>());
             }
 
-            // -------------------------------------------------------------
             // STEP 5: FETCH SHIFTS, ACTIVE SUBSCRIPTIONS & PRODUCTS FOR CANDIDATES
-            // -------------------------------------------------------------
             var candidateProviderIds = nearbyCandidates.Select(c => (int)((IDictionary<string, object>)c)["provider_id"]).Distinct().ToList();
 
             var shifts = ((IEnumerable<dynamic>)await _context.Shifts
@@ -384,9 +379,7 @@ namespace fyp2.Controllers
             select new { provider_id = pp.ProviderId, product_id = pp.ProductId, product_name = p.ProductName, price = pp.Price })
                 .ToListAsync()).ToList();
 
-            // -------------------------------------------------------------
             // STEP 6: CHECK PRODUCT OFFERINGS, WORKING HOURS AND 6-RESIDENT CAPACITY LIMIT
-            // -------------------------------------------------------------
             TryParseTime(fromTime, out TimeSpan reqFrom);
             TryParseTime(toTime, out TimeSpan reqTo);
             if (reqTo <= reqFrom)
@@ -396,8 +389,14 @@ namespace fyp2.Controllers
 
             int startHour = reqFrom.Hours;
             int endHour = reqTo.Hours;
-            if (reqTo.Minutes > 0 || reqTo.Seconds > 0) endHour++;
-            if (endHour <= startHour) endHour = startHour + 1;
+            if (reqTo.Minutes > 0 || reqTo.Seconds > 0)
+            {
+                endHour++;
+            }
+            if (endHour <= startHour)
+            {
+                endHour = startHour + 1;
+            }
 
             var matchedProviders = new List<dynamic>();
 
@@ -417,12 +416,18 @@ namespace fyp2.Controllers
                     bool hasAllProducts = true;
                     foreach (var reqProd in selectedProducts)
                     {
-                        if (string.IsNullOrWhiteSpace(reqProd)) continue;
+                        if (string.IsNullOrWhiteSpace(reqProd))
+                        {
+                            continue;
+                        }
                         string cleanReq = reqProd.Trim().ToLowerInvariant();
 
                         bool matched = provProducts.Any(pName =>
                         {
-                            if (string.IsNullOrWhiteSpace(pName)) return false;
+                            if (string.IsNullOrWhiteSpace(pName))
+                            {
+                                return false;
+                            }
                             string cleanP = pName.Trim().ToLowerInvariant();
                             return cleanP == cleanReq || cleanP.Contains(cleanReq) || cleanReq.Contains(cleanP);
                         });
@@ -434,7 +439,10 @@ namespace fyp2.Controllers
                         }
                     }
 
-                    if (!hasAllProducts) continue;
+                    if (!hasAllProducts)
+                    {
+                        continue;
+                    }
                 }
 
                 var provShifts = shifts.Where(s => (int)s.provider_id == provId).ToList();
@@ -466,7 +474,10 @@ namespace fyp2.Controllers
                         }
                     }
 
-                    if (!coversAllDays) continue;
+                    if (!coversAllDays)
+                    {
+                        continue;
+                    }
                 }
                 else
                 {
@@ -478,7 +489,10 @@ namespace fyp2.Controllers
                         return Overlaps(sStart, sEnd, reqFrom, reqTo);
                     });
 
-                    if (!anyOverlap) continue;
+                    if (!anyOverlap)
+                    {
+                        continue;
+                    }
                 }
 
                 // 3. Capacity Check: Max 6 residents per 1-hour time slot
@@ -505,7 +519,10 @@ namespace fyp2.Controllers
                             {
                                 TryParseTime((string)(sub.visit_time ?? ""), out TimeSpan sStart);
                                 TryParseTime((string)(sub.visit_end_time ?? ""), out TimeSpan sEnd);
-                                if (sEnd <= sStart) sEnd = sStart.Add(TimeSpan.FromHours(1));
+                                if (sEnd <= sStart)
+                                {
+                                    sEnd = sStart.Add(TimeSpan.FromHours(1));
+                                }
 
                                 if (Overlaps(sStart, sEnd, slotStart, slotEnd))
                                 {
@@ -526,10 +543,16 @@ namespace fyp2.Controllers
                         }
                     }
 
-                    if (isAtCapacity) break;
+                    if (isAtCapacity)
+                    {
+                        break;
+                    }
                 }
 
-                if (isAtCapacity) continue;
+                if (isAtCapacity)
+                {
+                    continue;
+                }
 
                 candidate["slots_available"] = Math.Max(0, 6 - maxBookedInAnySlot);
                 candidate["slotsAvailable"] = Math.Max(0, 6 - maxBookedInAnySlot);

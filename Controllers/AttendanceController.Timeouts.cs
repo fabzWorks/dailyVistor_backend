@@ -1,21 +1,6 @@
-// =====================================================
-// FILE: AttendanceController.Timeouts.cs
-// PURPOSE: Project clock aur recorded delivery status se expired visits process karo.
-// SCREEN / FEATURE: Attendance timeouts
-// PARENT / CALLER: AttendanceController.cs, Program.cs dependency injection
-// RELATED FRONTEND: —
-// BACKEND CONTROLLER: AttendanceController.cs
 // BACKEND DATA ACCESS: AttendanceController.Timeouts.cs
-// DATABASE TABLES: Attendance, Subscription, OutOfStation, ServiceProvider
-// API ENDPOINTS: POST /api/attendance/check-timeouts
-// FUNCTIONALITIES: ProcessAttendanceTimeouts
-// COMMON CHANGES: Naya filter ya field ho to WHERE/SELECT/INSERT aur Dapper parameters match rakho. JOIN key ya transaction boundary badalne se ghalat ya adhoora data aa sakta hai.
 
 // Unconfirmed delivery records ke timeout status update karta hai.
-
-// 🎓 BEGINNER GUIDE — REPOSITORIE: AttendanceController.Timeouts.cs
-// 📖 Role in Architecture: Runs plain, readable MySQL SQL queries using Dapper to read/save data in the FYP2 database.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
 
 using fyp2.Models;
 using Microsoft.EntityFrameworkCore;
@@ -28,10 +13,8 @@ namespace fyp2.Controllers
         // 📌 ATTENDANCE TIMEOUT PROCESSOR
         // Rule 1: If resident did not confirm arrival/completion in 5 min -> mark RESIDENT absent.
         // Rule 2: If provider did not arrive during scheduled time slot -> mark PROVIDER absent.
-        // 📱 USED IN SCREEN: All Home, Schedule, Activity & Calendar Screens (Auto 5-Min Timeout & Past-Day Absent Backfill)
-        // PURPOSE: Project clock aur recorded delivery status se expired visits process karo.
-        // DATA SOURCE: Caller arguments (int? targetSubscriptionId = null) deta hai. SQL data Attendance, Subscription, OutOfStation, ServiceProvider se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → CheckTimeouts.
+        // Expired visit confirmations aur missed slots ko process karta hai.
+        // Endpoint: Backend helper.
         internal async Task ProcessAttendanceTimeouts(int? targetSubscriptionId = null)
         {
             DateTime today = _clock.Today;
@@ -147,10 +130,14 @@ namespace fyp2.Controllers
                     for (DateTime d = backfillStart; d < today; d = d.AddDays(1))
                     {
                         if (!IsScheduledForDate(sched, d))
+                        {
                             continue;
+                        }
 
                         if (existingDates.Contains(d))
+                        {
                             continue;
+                        }
 
                         bool wasPaused = pauseRanges.Any(r => d >= r.StartDate.Date && d <= r.EndDate.Date);
                         await TryInsertAttendance(new Attendance
@@ -169,7 +156,9 @@ namespace fyp2.Controllers
 
                 // 2b-(ii). Today's slot check (Running Late / DELAYED if past time slot)
                 if (!IsScheduledForDate(sched, today))
+                {
                     continue;
+                }
 
                 // Check if resident paused this subscription for today
                 bool isPausedByOos = await (from oos in _context.OutOfStationPeriods
@@ -179,7 +168,9 @@ namespace fyp2.Controllers
                     .CountAsync() > 0;
 
                 if (isPausedByOos)
+                {
                     continue;
+                }
 
                 // Check if provider paused this subscription for today
                 bool isProvPaused = await (from oos in _context.OutOfStationPeriods
@@ -190,7 +181,9 @@ namespace fyp2.Controllers
                     .CountAsync() > 0;
 
                 if (isProvPaused)
+                {
                     continue;
+                }
 
                 var endTime = ParseSlotTime(endTimeStr);
                 var startTime = ParseSlotTime(startTimeStr);
@@ -219,7 +212,10 @@ namespace fyp2.Controllers
                         string curVisit = (string)(att.visit_status ?? "SCHEDULED");
                         string curStatus = (string)(att.status ?? "PENDING");
                         int isSkipped = 0;
-                        try { if (att.is_skipped != null) isSkipped = Convert.ToInt32(att.is_skipped); } catch {}
+                        try { if (att.is_skipped != null)
+                        {
+                            isSkipped = Convert.ToInt32(att.is_skipped);
+                        } } catch {}
 
                         if (isSkipped == 0 && curStatus == "PENDING" &&
                             (curVisit == "SCHEDULED" || curVisit == "UPCOMING" || curVisit == "REQUESTED"))

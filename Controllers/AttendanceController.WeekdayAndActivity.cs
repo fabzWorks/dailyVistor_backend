@@ -1,20 +1,6 @@
-// =====================================================
-// FILE: AttendanceController.WeekdayAndActivity.cs
-// PURPOSE: User ke attendance events ki history ko day aur role ke hisaab se dikhayo.
-// SCREEN / FEATURE: Delivery activity
-// PARENT / CALLER: AttendanceController.cs, Program.cs dependency injection
-// RELATED FRONTEND: DeliveryActivity.jsx
-// BACKEND CONTROLLER: AttendanceController.cs
 // BACKEND DATA ACCESS: AttendanceController.WeekdayAndActivity.cs
-// DATABASE TABLES: ServiceProvider, Address, Subscription, User, Service, Attendance
-// API ENDPOINTS: GET /api/attendance/activity/{userId}
-// FUNCTIONALITIES: GetProviderWeekdayTimeline, GetResidentWeekdaySchedule, GetUserActivity, ResolveDateForWeekday, CalculateHaversineMeters, FormatMinutes12Hour
-// COMMON CHANGES: Naya filter ya field ho to WHERE/SELECT/INSERT aur Dapper parameters match rakho. JOIN key ya transaction boundary badalne se ghalat ya adhoora data aa sakta hai.
 
 // Weekday schedule aur activity view ke liye database rows banata hai.
-
-// 🎓 BEGINNER GUIDE — ATTENDANCE REPOSITORY (WEEKDAY TIMELINE & ACTIVITY TAB)
-// 📖 Clean modular partial file so you can find & edit code in seconds!
 
 using Microsoft.EntityFrameworkCore;
 using fyp2.Data;
@@ -23,23 +9,27 @@ namespace fyp2.Controllers
 {
     public partial class AttendanceController
     {
-        // 📱 USED IN SCREEN: Visitor Home Screen (VisitorHomeView — Weekday Bar & Staggered Timeline)
         // 📌 WHAT THIS FUNCTION DOES: Returns deliveries for a selected weekday (Mon-Sun)
         //    with server-calculated Haversine distance (km) and 10-minute staggered times.
-        // PURPOSE: Get Provider Weekday Timeline ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (int providerId, string dayName, double? originLat = null, double? originLng = null) deta hai. SQL data ServiceProvider, Address, Subscription, User, Service, Attendance se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.WeekdayAndActivity.cs → ResolveDateForWeekday, AttendanceController.WeekdayAndActivity.cs → CalculateHaversineMeters, AttendanceController.WeekdayAndActivity.cs → FormatMinutes12Hour, AttendanceController.cs → GetProviderWeekdayTimeline.
+        // Provider ke liye selected weekday ki delivery timeline banata hai.
+        // Endpoint: Backend helper.
         private async Task<object> GetProviderWeekdayTimelineAttendance(int providerId, string dayName, double? originLat = null, double? originLng = null)
         {
             DateTime targetDate = ResolveDateForWeekday(dayName);
             bool isToday = targetDate.Date == _clock.Today;
-            if (isToday) await ProcessAttendanceTimeouts();
+            if (isToday)
+            {
+                await ProcessAttendanceTimeouts();
+            }
 
             int currentProvUserId = await _context.ServiceProviders
                 .Where(row => row.ProviderId == providerId)
                 .Select(row => row.UserId)
                 .FirstOrDefaultAsync();
-            if (currentProvUserId == 0) currentProvUserId = providerId;
+            if (currentProvUserId == 0)
+            {
+                currentProvUserId = providerId;
+            }
 
             // Resolve provider origin GPS from query or saved Address table
             double provLat = originLat ?? 33.65411671;
@@ -188,16 +178,17 @@ namespace fyp2.Controllers
             };
         }
 
-        // 📱 USED IN SCREEN: Resident Home Screen (ResidentHomeView — Weekday Bar & Coming Services)
         // 📌 WHAT THIS FUNCTION DOES: Returns resident's active services scheduled on a weekday.
-        // PURPOSE: Get Resident Weekday Schedule ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (int residentId, string dayName) deta hai. SQL data Subscription, ServiceProvider, User, Service, Attendance se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.WeekdayAndActivity.cs → ResolveDateForWeekday, AttendanceController.cs → GetResidentWeekdaySchedule.
+        // Selected weekday par resident ki scheduled deliveries parhta hai.
+        // Endpoint: Backend helper.
         private async Task<object> GetResidentWeekdayScheduleAttendance(int residentId, string dayName)
         {
             DateTime targetDate = ResolveDateForWeekday(dayName);
             bool isToday = targetDate.Date == _clock.Today;
-            if (isToday) await ProcessAttendanceTimeouts();
+            if (isToday)
+            {
+                await ProcessAttendanceTimeouts();
+            }
 
             var subs = ((IEnumerable<dynamic>)await _context.Subscriptions
                 .Where(row => row.ResidentId == residentId && row.Status.ToUpper() == "ACTIVE")
@@ -286,12 +277,10 @@ namespace fyp2.Controllers
             };
         }
 
-        // 📱 USED IN SCREEN: Visitor Activity Tab (VisitorActivityView) & Resident Activity Tab (ResidentStatusView)
         // 📌 WHAT THIS FUNCTION DOES: Runs attendance timeouts and returns server-categorized
         //    Pending, Completed, and Delayed deliveries for today.
-        // PURPOSE: User ke attendance events ki history ko day aur role ke hisaab se dikhayo.
-        // DATA SOURCE: Caller arguments (int userId, string role) deta hai. SQL data ServiceProvider se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → GetActivity, DeliveryActivity.jsx → DeliveryActivity.
+        // User ke role ke hisaab se visit activity parhta hai.
+        // Endpoint: Backend helper.
         private async Task<object> GetUserActivity(int userId, string role)
         {
             await ProcessAttendanceTimeouts();
@@ -346,31 +335,48 @@ namespace fyp2.Controllers
             };
         }
 
-        // PURPOSE: Resolve Date For Weekday ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (string dayName) deta hai.
-        // WORKING: Return type DateTime.
-        // RELATED FILES: —.
+        // Weekday ka naam project clock se date mein badalta hai.
+        // Endpoint: Backend helper.
         private DateTime ResolveDateForWeekday(string dayName)
         {
             string lower = (dayName ?? "").Trim().ToLowerInvariant();
             DayOfWeek targetDow = _clock.Today.DayOfWeek;
-            if (lower.StartsWith("mon")) targetDow = DayOfWeek.Monday;
-            else if (lower.StartsWith("tue")) targetDow = DayOfWeek.Tuesday;
-            else if (lower.StartsWith("wed")) targetDow = DayOfWeek.Wednesday;
-            else if (lower.StartsWith("thu")) targetDow = DayOfWeek.Thursday;
-            else if (lower.StartsWith("fri")) targetDow = DayOfWeek.Friday;
-            else if (lower.StartsWith("sat")) targetDow = DayOfWeek.Saturday;
-            else if (lower.StartsWith("sun")) targetDow = DayOfWeek.Sunday;
+            if (lower.StartsWith("mon"))
+            {
+                targetDow = DayOfWeek.Monday;
+            }
+            else if (lower.StartsWith("tue"))
+            {
+                targetDow = DayOfWeek.Tuesday;
+            }
+            else if (lower.StartsWith("wed"))
+            {
+                targetDow = DayOfWeek.Wednesday;
+            }
+            else if (lower.StartsWith("thu"))
+            {
+                targetDow = DayOfWeek.Thursday;
+            }
+            else if (lower.StartsWith("fri"))
+            {
+                targetDow = DayOfWeek.Friday;
+            }
+            else if (lower.StartsWith("sat"))
+            {
+                targetDow = DayOfWeek.Saturday;
+            }
+            else if (lower.StartsWith("sun"))
+            {
+                targetDow = DayOfWeek.Sunday;
+            }
 
             int todayOffset = ((int)_clock.Today.DayOfWeek + 6) % 7; // Mon=0..Sun=6
             int targetOffset = ((int)targetDow + 6) % 7;
             return _clock.Today.AddDays(targetOffset - todayOffset);
         }
 
-        // PURPOSE: Calculate Haversine Meters ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (double lat1, double lon1, double lat2, double lon2) deta hai.
-        // WORKING: Return type double.
-        // RELATED FILES: —.
+        // Do coordinates ka fasla meters mein nikalta hai.
+        // Endpoint: Backend helper.
         private static double CalculateHaversineMeters(double lat1, double lon1, double lat2, double lon2)
         {
             const double R = 6371000.0;
@@ -382,10 +388,8 @@ namespace fyp2.Controllers
             return R * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
         }
 
-        // PURPOSE: Format Minutes12 Hour ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (int totalMinutes) deta hai.
-        // WORKING: Return type string.
-        // RELATED FILES: —.
+        // Minutes ko AM/PM time mein dikhata hai.
+        // Endpoint: Backend helper.
         private static string FormatMinutes12Hour(int totalMinutes)
         {
             int norm = ((totalMinutes % 1440) + 1440) % 1440;

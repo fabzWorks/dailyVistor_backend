@@ -1,24 +1,4 @@
-// =====================================================
-// FILE: ServiceRequestController.AcceptAndHelpers.cs
-// PURPOSE: ASP.NET HTTP routes receive karke ServiceRequest.AcceptAndHelpers feature ki validation, data calls aur responses sambhalta hai.
-// SCREEN / FEATURE: — ServiceRequestController.AcceptAndHelpers
-// PARENT / CALLER: Program.cs aur ASP.NET route dispatch
-// RELATED FRONTEND: —
-// BACKEND CONTROLLER: ServiceRequestController.AcceptAndHelpers.cs
-// BACKEND REPOSITORY: —
-// DATABASE TABLES: ServiceRequest, Service, ServiceProvider, User, ProviderPrice, Product, Subscription, Notification
-// API ENDPOINTS: POST /{requestId}/accept
-// FUNCTIONALITIES: AcceptRequest, CheckIfProviderAtCapacity, ReadInt, ReadString, ReadDate, ReadDaysList, NormalizeTimeTo24Hour
-// COMMON CHANGES: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-// OFFLINE INDEX: PROJECT_OFFLINE_GUIDE.md. Ctrl + Shift + F se SEARCH ID dhoondo.
-// =====================================================
-
 // Provider ki acceptance ko subscription mein badalta hai aur booking ki values parhne ke helpers rakhta hai.
-
-// =============================================================================
-// 🎓 BEGINNER GUIDE — SERVICE REQUEST CONTROLLER (ACCEPT REQUEST & JSON HELPERS)
-// 📖 Clean modular partial file so you can find & edit code in seconds!
-// =============================================================================
 
 using fyp2.Models;
 using Microsoft.EntityFrameworkCore;
@@ -31,38 +11,20 @@ namespace fyp2.Controllers
 {
     public partial class ServiceRequestController : ControllerBase
     {
-        // ========================================================================
-        // 📌 ENDPOINT 4: Provider accepts request -> Subscription is created!
-        // 🔗 ROUTE: POST /api/servicerequest/{requestId}/accept
-        // ========================================================================
-        // 📱 USED IN SCREEN: Visitor Schedule -> Accept Incoming Service Request (VisitorScheduleView)
-        // =====================================================
-        // START TASK: ACCEPT REQUEST
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_ACCEPT_REQUEST
-        // =====================================================
-        // PURPOSE: Accept Request ka backend qadam chalana.
-        // DATA SOURCE: POST /{requestId}/accept → (int requestId). ASP.NET route/query ya complex model ki inferred binding use karta hai.
-        // RELATED FILES: ServiceRequestController.AcceptAndHelpers.cs → NormalizeTimeTo24Hour, ServiceRequestController.AcceptAndHelpers.cs → CheckIfProviderAtCapacity.
-        // MODIFICATION GUIDE: Input change ke liye frontend params/data, controller binding aur repository signature/SQL parameter ek sath dekho. Response field ka naam badle to mapper bhi check karo.
-        // REUSE GUIDE: Isi service/controller pattern mein params/body, result aur error branches match karke naya task joro.
         // DATABASE: ServiceRequest, Service, ServiceProvider, User, ProviderPrice, Product, Subscription, Notification.
-        // =====================================================
+        // Provider ki acceptance process karke subscription banata hai.
+        // Frontend: Visitor Portal.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/servicerequest/{requestId}/accept
         [HttpPost("{requestId}/accept")]
         // Request ka pending status aur provider ki capacity check karke subscription banata hai.
         public async Task<IActionResult> AcceptRequest(int requestId)
         {
 
             // 1. Fetch the request details using simple step-by-step queries
-            // =====================================================
-            // START TASK: REQUEST SERVICE ACCEPT PENDING LOOKUP
             // SEARCH ID: REQUEST_SERVICE_ACCEPT_PENDING_LOOKUP
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
-            // =====================================================
-            // PURPOSE: REQUEST SERVICE ACCEPT PENDING LOOKUP ka backend qadam trace karna.
-            // DATA SOURCE: URL ke requestId ko SELECT parameter mein diya jata hai.
-            // RELATED FILES: ServiceRequestController.AcceptAndHelpers.cs → AcceptRequest. Complete caller flow ke liye REQUEST_SERVICE_ACCEPT search karo.
-            // MODIFICATION GUIDE: Lookup change ho to identity aur pending status checks saath rakho.
-            // =====================================================
             var req = (dynamic?)await _context.ServiceRequests
                 .Where(row => row.RequestId == requestId)
                 .Select(row => new
@@ -81,12 +43,12 @@ namespace fyp2.Controllers
                     created_at = row.CreatedAt
                 })
                 .FirstOrDefaultAsync();
-            // =====================================================
-            // END TASK: REQUEST SERVICE ACCEPT PENDING LOOKUP
             // SEARCH ID: REQUEST_SERVICE_ACCEPT_PENDING_LOOKUP
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
-            // =====================================================
-            if (req == null) return NotFound(new { message = "Service request not found." });
+            if (req == null)
+            {
+                return NotFound(new { message = "Service request not found." });
+            }
             if (((string)req.status).ToUpperInvariant() != "PENDING")
             {
                 return Conflict(new { message = $"Cannot accept request. It is already {req.status}." });
@@ -146,23 +108,11 @@ namespace fyp2.Controllers
                 }
             }
 
-            // =====================================================
-            // START TASK: REQUEST SERVICE ACCEPT TRANSACTION
             // SEARCH ID: REQUEST_SERVICE_ACCEPT_TRANSACTION
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
-            // =====================================================
-            // PURPOSE: REQUEST SERVICE ACCEPT TRANSACTION ka backend qadam trace karna.
-            // DATA SOURCE: Controller ki open MySQL connection aur validated request.
-            // WORKING: Transaction request status aur related subscription/notification saves ko aik unit mein commit karne ka scope deti hai. Transaction dobara pass ho raha hai ya nahin, har write par dekho.
-            // RELATED FILES: ServiceRequestController.AcceptAndHelpers.cs → AcceptRequest. Complete caller flow ke liye REQUEST_SERVICE_ACCEPT search karo.
-            // MODIFICATION GUIDE: Nayi related write ko isi transaction scope aur rollback paths ke sath joro.
-            // =====================================================
             await using var tx = await _context.Database.BeginTransactionAsync();
-            // =====================================================
-            // END TASK: REQUEST SERVICE ACCEPT TRANSACTION
             // SEARCH ID: REQUEST_SERVICE_ACCEPT_TRANSACTION
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
-            // =====================================================
 
             // 3. Atomically update request status to 'ACCEPTED' only if still 'PENDING' (prevents concurrent race conditions)
             int rowsUpdated = await _context.ServiceRequests
@@ -194,9 +144,14 @@ namespace fyp2.Controllers
             decimal defaultCatalogRate = provPrices.Count > 0 ? provPrices[0].Price : 150.00m;
 
             // Helper to calculate daily rate for a specific product description against provider catalog
+            // Selected products ki prices aur quantities se daily rate nikalta hai.
+            // Endpoint: Backend helper.
             decimal CalculateDailyRateForProducts(string prodDesc)
             {
-                if (string.IsNullOrWhiteSpace(prodDesc)) return defaultCatalogRate;
+                if (string.IsNullOrWhiteSpace(prodDesc))
+                {
+                    return defaultCatalogRate;
+                }
                 decimal matchedSum = 0m;
                 foreach (var pp in provPrices)
                 {
@@ -220,22 +175,10 @@ namespace fyp2.Controllers
                 return matchedSum > 0m ? matchedSum : defaultCatalogRate;
             }
 
-            // =====================================================
-            // START TASK: REQUEST SERVICE SUBSCRIPTION INSERT
             // SEARCH ID: REQUEST_SERVICE_SUBSCRIPTION_INSERT
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
-            // =====================================================
-            // PURPOSE: REQUEST SERVICE SUBSCRIPTION INSERT ka backend qadam trace karna.
-            // DATA SOURCE: Accepted request aur resolved slot/product groups subscription inputs dete hain.
-            // WORKING: Subscription INSERT ke columns billing aur scheduling ke liye product details, daily rate aur visit window store karte hain.
-            // RELATED FILES: ServiceRequestController.AcceptAndHelpers.cs → AcceptRequest. Complete caller flow ke liye REQUEST_SERVICE_ACCEPT search karo.
-            // MODIFICATION GUIDE: Product ya schedule field add ho to Subscription reader aur frontend mapper bhi check karo.
-            // =====================================================
-            // =====================================================
-            // END TASK: REQUEST SERVICE SUBSCRIPTION INSERT
             // SEARCH ID: REQUEST_SERVICE_SUBSCRIPTION_INSERT
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
-            // =====================================================
 
             DateTime startDate = req.start_date is DateTime requestedDate ? requestedDate.Date : _clock.Today;
 
@@ -273,7 +216,10 @@ namespace fyp2.Controllers
                     string groupTo = NormalizeTimeTo24Hour(gm.Groups[3].Value.Trim(), "08:00:00");
 
                     string groupProductDetails = i < groupProductParts.Length ? groupProductParts[i].Trim() : prodSection;
-                    if (string.IsNullOrWhiteSpace(groupProductDetails)) groupProductDetails = $"{serviceName} Service";
+                    if (string.IsNullOrWhiteSpace(groupProductDetails))
+                    {
+                        groupProductDetails = $"{serviceName} Service";
+                    }
                     decimal groupDailyRate = CalculateDailyRateForProducts(groupProductDetails);
 
                     subscriptions.Add(new Subscription
@@ -327,22 +273,12 @@ namespace fyp2.Controllers
 
             return Ok(new { message = "Request accepted and subscription activated!", subscriptionId = subId });
         }
-        // =====================================================
-        // END TASK: ACCEPT REQUEST
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_ACCEPT_REQUEST
-        // =====================================================
 
         // Helper 1: Check if provider already has 6 clients in this time slot
-        // =====================================================
-        // START TASK: CHECK IF PROVIDER AT CAPACITY
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_CHECK_IF_PROVIDER_AT_CAPACITY
-        // =====================================================
-        // PURPOSE: Check If Provider At Capacity ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (IDbConnection conn, int providerId, string days, string rawFrom, string rawTo) deta hai. SQL data Subscription se aata ya us mein jata hai.
-        // WORKING: Controller TryParseTime, Overlaps, DayMatches ko await karta hai. Dapper QueryAsync se rows/pehli matching row object mein parhta hai. Dapper bind values: @ProviderId. Return type Task<bool> async result deta hai, await I/O complete hone tak current method ko suspend karta hai.
-        // RELATED FILES: ServiceProviderController.Helpers.cs → TryParseTime, ServiceProviderController.Helpers.cs → Overlaps, ServiceProviderController.Helpers.cs → DayMatches.
-        // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-        // =====================================================
+        // Check karta hai ke provider ke shift slot mein jagah hai.
+        // Endpoint: Backend helper.
         private async Task<bool> CheckIfProviderAtCapacity(int providerId, string days, string rawFrom, string rawTo)
         {
             var requestedDays = (days ?? "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday")
@@ -351,12 +287,21 @@ namespace fyp2.Controllers
 
             ServiceProviderController.TryParseTime(rawFrom, out TimeSpan reqFrom);
             ServiceProviderController.TryParseTime(rawTo, out TimeSpan reqTo);
-            if (reqTo <= reqFrom) reqTo = reqFrom.Add(TimeSpan.FromHours(1));
+            if (reqTo <= reqFrom)
+            {
+                reqTo = reqFrom.Add(TimeSpan.FromHours(1));
+            }
 
             int startHour = reqFrom.Hours;
             int endHour = reqTo.Hours;
-            if (reqTo.Minutes > 0 || reqTo.Seconds > 0) endHour++;
-            if (endHour <= startHour) endHour = startHour + 1;
+            if (reqTo.Minutes > 0 || reqTo.Seconds > 0)
+            {
+                endHour++;
+            }
+            if (endHour <= startHour)
+            {
+                endHour = startHour + 1;
+            }
 
             var providerSubs = ((IEnumerable<dynamic>)await _context.Subscriptions
                 .Where(row => row.ProviderId == providerId && row.Status == "ACTIVE")
@@ -378,7 +323,10 @@ namespace fyp2.Controllers
                         {
                             ServiceProviderController.TryParseTime((string)(sub.visit_time ?? ""), out TimeSpan sStart);
                             ServiceProviderController.TryParseTime((string)(sub.visit_end_time ?? ""), out TimeSpan sEnd);
-                            if (sEnd <= sStart) sEnd = sStart.Add(TimeSpan.FromHours(1));
+                            if (sEnd <= sStart)
+                            {
+                                sEnd = sStart.Add(TimeSpan.FromHours(1));
+                            }
 
                             if (ServiceProviderController.Overlaps(sStart, sEnd, slotStart, slotEnd))
                             {
@@ -387,55 +335,44 @@ namespace fyp2.Controllers
                         }
                     }
 
-                    if (booked >= 6) return true; // Max 6 clients reached
+                    if (booked >= 6)
+                    {
+                        return true;
+                    } // Max 6 clients reached
                 }
             }
             return false;
         }
-        // =====================================================
-        // END TASK: CHECK IF PROVIDER AT CAPACITY
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_CHECK_IF_PROVIDER_AT_CAPACITY
-        // =====================================================
 
         // Helper 2: Read integer property from JSON safely
-        // =====================================================
-        // START TASK: READ INT
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_INT
-        // =====================================================
-        // PURPOSE: Read Int ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (JsonElement body, params string[] names) deta hai.
-        // WORKING: Return type int.
-        // RELATED FILES: —.
-        // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-        // =====================================================
+        // JSON se poora number parhta hai.
+        // Endpoint: Backend helper.
         private static int ReadInt(JsonElement body, params string[] names)
         {
             foreach (var name in names)
             {
                 if (body.TryGetProperty(name, out var prop))
                 {
-                    if (prop.ValueKind == JsonValueKind.Number) return prop.GetInt32();
-                    if (int.TryParse(prop.GetString(), out var val)) return val;
+                    if (prop.ValueKind == JsonValueKind.Number)
+                    {
+                        return prop.GetInt32();
+                    }
+                    if (int.TryParse(prop.GetString(), out var val))
+                    {
+                        return val;
+                    }
                 }
             }
             return 0;
         }
-        // =====================================================
-        // END TASK: READ INT
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_INT
-        // =====================================================
 
         // Helper 3: Read string property from JSON safely
-        // =====================================================
-        // START TASK: READ STRING
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_STRING
-        // =====================================================
-        // PURPOSE: Read String ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (JsonElement body, params string[] names) deta hai.
-        // WORKING: Return type string.
-        // RELATED FILES: —.
-        // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-        // =====================================================
+        // JSON se text value parhta hai.
+        // Endpoint: Backend helper.
         private static string ReadString(JsonElement body, params string[] names)
         {
             foreach (var name in names)
@@ -447,22 +384,12 @@ namespace fyp2.Controllers
             }
             return "";
         }
-        // =====================================================
-        // END TASK: READ STRING
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_STRING
-        // =====================================================
 
         // Helper 4: Read date (YYYY-MM-DD) from JSON safely
-        // =====================================================
-        // START TASK: READ DATE
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_DATE
-        // =====================================================
-        // PURPOSE: Read Date ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (JsonElement body, params string[] names) deta hai.
-        // WORKING: Return type string.
-        // RELATED FILES: ServiceRequestController.AcceptAndHelpers.cs → ReadString.
-        // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-        // =====================================================
+        // JSON se date parhta hai.
+        // Endpoint: Backend helper.
         private string ReadDate(JsonElement body, params string[] names)
         {
             string raw = ReadString(body, names);
@@ -470,25 +397,18 @@ namespace fyp2.Controllers
             {
                 return dt.ToString("yyyy-MM-dd");
             }
-            if (raw.Length >= 10) return raw.Substring(0, 10);
+            if (raw.Length >= 10)
+            {
+                return raw.Substring(0, 10);
+            }
             return _clock.Now.ToString("yyyy-MM-dd");
         }
-        // =====================================================
-        // END TASK: READ DATE
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_DATE
-        // =====================================================
 
         // Helper 5: Read list of days as comma-separated string
-        // =====================================================
-        // START TASK: READ DAYS LIST
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_DAYS_LIST
-        // =====================================================
-        // PURPOSE: Read Days List ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (JsonElement body, params string[] names) deta hai.
-        // WORKING: JOIN related records ko ON ki ID condition par milata hai. Return type string.
-        // RELATED FILES: —.
-        // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-        // =====================================================
+        // Request se selected delivery days parhta hai.
+        // Endpoint: Backend helper.
         private static string ReadDaysList(JsonElement body, params string[] names)
         {
             foreach (var name in names)
@@ -501,7 +421,10 @@ namespace fyp2.Controllers
                         foreach (var item in prop.EnumerateArray())
                         {
                             var s = item.GetString();
-                            if (!string.IsNullOrWhiteSpace(s)) list.Add(s);
+                            if (!string.IsNullOrWhiteSpace(s))
+                            {
+                                list.Add(s);
+                            }
                         }
                         return string.Join(",", list);
                     }
@@ -513,25 +436,18 @@ namespace fyp2.Controllers
             }
             return "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday";
         }
-        // =====================================================
-        // END TASK: READ DAYS LIST
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_DAYS_LIST
-        // =====================================================
 
         // Helper 6: Normalize time string to MySQL 24-hour "HH:mm:ss" format
-        // =====================================================
-        // START TASK: NORMALIZE TIME TO24 HOUR
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_NORMALIZE_TIME_TO24_HOUR
-        // =====================================================
-        // PURPOSE: Normalize Time To24 Hour ka backend qadam chalana.
-        // DATA SOURCE: Caller arguments (string? rawTime, string defaultTime) deta hai.
-        // WORKING: Return type string.
-        // RELATED FILES: —.
-        // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
-        // =====================================================
+        // Time ko 24-hour format mein badalta hai.
+        // Endpoint: Backend helper.
         private static string NormalizeTimeTo24Hour(string? rawTime, string defaultTime)
         {
-            if (string.IsNullOrWhiteSpace(rawTime)) return defaultTime;
+            if (string.IsNullOrWhiteSpace(rawTime))
+            {
+                return defaultTime;
+            }
             rawTime = rawTime.Trim();
 
             if (DateTime.TryParse(rawTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dt))
@@ -556,8 +472,14 @@ namespace fyp2.Controllers
                 if (parts.Length > 0 && int.TryParse(parts[0], out int h))
                 {
                     int m = parts.Length > 1 && int.TryParse(parts[1], out int parsedM) ? parsedM : 0;
-                    if (isPm && h < 12) h += 12;
-                    if (isAm && h == 12) h = 0;
+                    if (isPm && h < 12)
+                    {
+                        h += 12;
+                    }
+                    if (isAm && h == 12)
+                    {
+                        h = 0;
+                    }
                     return $"{h:D2}:{m:D2}:00";
                 }
             }
@@ -565,9 +487,6 @@ namespace fyp2.Controllers
 
             return defaultTime;
         }
-        // =====================================================
-        // END TASK: NORMALIZE TIME TO24 HOUR
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_NORMALIZE_TIME_TO24_HOUR
-        // =====================================================
     }
 }

@@ -1,9 +1,5 @@
 // Provider ki shift timings aur work days ke API routes.
 
-// 🎓 BEGINNER GUIDE — CONTROLLER: ShiftController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-
 using Microsoft.EntityFrameworkCore;
 using fyp2.Models;
 using fyp2.Data;
@@ -12,7 +8,6 @@ using Microsoft.AspNetCore.Mvc;
 namespace fyp2.Controllers
 {
 
-    // ⏰ SHIFT CONTROLLER (/api/shift)
     // Endpoints for managing provider working shifts and hours
     [ApiController]
     [Route("api/[controller]")]
@@ -22,19 +17,19 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_SHIFT_CONTROLLER
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public ShiftController(AppDbContext context)
         {
             _context = context;
         }
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_SHIFT_CONTROLLER
 
-        // 📌 ENDPOINT 1: Create a new shift
-        // 🔗 ROUTE: POST /api/shift
         // 📥 INPUT: JSON body with providerId, startTime, endTime, days, label
-        // 💾 DATABASE: INSERT into Shift table
-        // 📤 OUTPUT: 201 Created with shiftId
-        // 📱 USED IN SCREEN: Visitor Profile -> Edit Service Availability Shifts
         // SEARCH ID: PROFILE_SHIFTS
+        // Provider ke liye availability shift create karta hai.
+        // Frontend: Unified Signup, Shared Edit Profile.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/shift
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] ShiftDto body)
         {
@@ -63,13 +58,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: PROFILE_SHIFTS
 
-        // 📌 ENDPOINT 2: Get all shifts
-        // 🔗 ROUTE: GET /api/shift
         // 📥 INPUT: None
-        // 💾 DATABASE: SELECT * FROM Shift
-        // 📤 OUTPUT: List of all shifts
-        // 📱 USED IN SCREEN: Provider Shift Schedule Listing
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_GET_ALL
+        // Shifts list karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/shift
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
@@ -78,13 +71,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_GET_ALL
 
-        // 📌 ENDPOINT 3: Get 1 shift by ID
-        // 🔗 ROUTE: GET /api/shift/{id}
         // 📥 INPUT: id (shift ID)
-        // 💾 DATABASE: SELECT FROM Shift WHERE shift_id = @id
-        // 📤 OUTPUT: Shift object or 404
-        // 📱 USED IN SCREEN: Provider Shift Detail Lookup
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_GET_BY_ID
+        // Shift ID se ek shift deta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/shift/{id}
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
@@ -97,13 +88,12 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_GET_BY_ID
 
-        // 📌 ENDPOINT 4: Get shifts for a specific provider
-        // 🔗 ROUTE: GET /api/shift/provider/{providerId}
         // 📥 INPUT: providerId
-        // 💾 DATABASE: SELECT FROM Shift WHERE provider_id = @providerId
-        // 📤 OUTPUT: List of shifts for that provider
-        // 📱 USED IN SCREEN: Visitor Profile -> Edit Service & Provider Availability Check (RequestServiceView)
         // SEARCH ID: PROFILE_LOAD
+        // Provider ki shifts list karta hai.
+        // Frontend: Visitor Portal, Shared Edit Profile.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/shift/provider/{providerId}
         [HttpGet("provider/{providerId}")]
         public async Task<IActionResult> GetByProviderId(int providerId)
         {
@@ -112,13 +102,12 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: PROFILE_LOAD
 
-        // 📌 ENDPOINT 5: Update a shift
-        // 🔗 ROUTE: PUT /api/shift/{id}
         // 📥 INPUT: id, ShiftDto JSON body
-        // 💾 DATABASE: UPDATE Shift
-        // 📤 OUTPUT: Success message
-        // 📱 USED IN SCREEN: Visitor Profile -> Update Availability Shift
         // SEARCH ID: PROFILE_SHIFTS
+        // Shift ki timing aur days update karta hai.
+        // Frontend: Shared Edit Profile.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: PUT /api/shift/{id}
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, [FromBody] ShiftDto body)
         {
@@ -140,13 +129,12 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: PROFILE_SHIFTS
 
-        // 📌 ENDPOINT 6: Delete a shift
-        // 🔗 ROUTE: DELETE /api/shift/{id}
         // 📥 INPUT: id
-        // 💾 DATABASE: DELETE FROM Shift WHERE shift_id = @id
-        // 📤 OUTPUT: Success message
-        // 📱 USED IN SCREEN: Visitor Profile -> Delete Availability Shift
         // SEARCH ID: PROFILE_SHIFTS
+        // Shift remove karta hai.
+        // Frontend: Shared Edit Profile.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: DELETE /api/shift/{id}
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
@@ -161,11 +149,22 @@ namespace fyp2.Controllers
 
         // 🛠️ HELPER: Safe time parsing
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_PARSE_TIME
+        // Shift time ko TimeSpan mein parhta hai.
+        // Endpoint: Backend helper.
         private static TimeSpan ParseTime(string? raw, TimeSpan fallback)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return fallback;
-            if (TimeSpan.TryParse(raw, out TimeSpan ts)) return ts;
-            if (DateTime.TryParse(raw, out DateTime dt)) return dt.TimeOfDay;
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return fallback;
+            }
+            if (TimeSpan.TryParse(raw, out TimeSpan ts))
+            {
+                return ts;
+            }
+            if (DateTime.TryParse(raw, out DateTime dt))
+            {
+                return dt.TimeOfDay;
+            }
             return fallback;
         }
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_PARSE_TIME

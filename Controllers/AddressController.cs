@@ -1,9 +1,5 @@
 // Address ki CRUD aur nearby users ke API routes.
 
-// 🎓 BEGINNER GUIDE — CONTROLLER: AddressController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-
 using fyp2.Models;
 using Microsoft.EntityFrameworkCore;
 using fyp2.Data;
@@ -11,30 +7,25 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace fyp2.Controllers
 {
-    // 📍 ADDRESS CONTROLLER (/api/address)
     // Manages user locations, GPS coordinates (latitude/longitude), and nearby search
     [ApiController]
     [Route("api/[controller]")]
-    // addresscontroller class ka name hai
     public partial class AddressController : ControllerBase
     {
-// ye aik constructor bna hau hai
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public AddressController(AppDbContext context)
         {
             _context = context;
         }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER
 
-        // 📌 ENDPOINT 1: Save a new address with GPS coordinates
-        // 🔗 ROUTE: POST /api/address
-        // 📥 INPUTS: userId, latitude, longitude, area, addressLine
-        // 💾 DATABASE: INSERT into Address table
-        // 📤 OUTPUT: Created addressId
-        // 📱 USED IN SCREEN: Register Screen (RegisterView) & Change Location (LocationPickerView)
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_CREATE
+        // User ke liye address create karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/address
         [HttpPost]
         public async Task<IActionResult> Create(int userId, decimal latitude, decimal longitude, string? country = null, string? province = null, string? city = null, string? area = null, string? locationType = "Home", string? addressLine = null)
         {
@@ -50,13 +41,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_CREATE
 
-        // 📌 ENDPOINT 2: Get all addresses in the system
-        // 🔗 ROUTE: GET /api/address
-        // 📥 INPUTS: None
-        // 💾 DATABASE: SELECT * FROM Address
-        // 📤 OUTPUT: List of all address records
-        // 📱 USED IN SCREEN: Nearby Residents & Providers Discovery (ResidentProfileView, VisitorProfileView)
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_ALL
+        // Saved addresses list karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/address
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
@@ -65,13 +53,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_ALL
 
-        // 📌 ENDPOINT 3: Get single address by its ID
-        // 🔗 ROUTE: GET /api/address/{id}
-        // 📥 INPUTS: id (address_id)
-        // 💾 DATABASE: SELECT FROM Address WHERE address_id = @id
-        // 📤 OUTPUT: Address object or 404
-        // 📱 USED IN SCREEN: Resident Profile & Visitor Map Screen (ResidentProfileView, VisitorMapView)
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_BY_ID
+        // Address ID se ek address deta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/address/{id}
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
@@ -84,13 +69,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_BY_ID
 
-        // 📌 ENDPOINT 4: Get all addresses belonging to a specific user
-        // 🔗 ROUTE: GET /api/address/user/{userId}
-        // 📥 INPUTS: userId
-        // 💾 DATABASE: SELECT FROM Address WHERE user_id = @userId
-        // 📤 OUTPUT: List of addresses for this user
-        // 📱 USED IN SCREEN: Login / Home / Profile / Map Screens (ResidentHomeView, VisitorHomeView, VisitorMapView)
         // SEARCH ID: PROFILE_LOAD
+        // User ID se uske addresses deta hai.
+        // Frontend: Resident / Visitor Dashboard, Shared Edit Profile.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/address/user/{userId}
         [HttpGet("user/{userId}")]
         public async Task<IActionResult> GetByUserId(int userId)
         {
@@ -102,13 +85,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: PROFILE_LOAD
 
-        // 📌 ENDPOINT 5: Update an existing address
-        // 🔗 ROUTE: PUT /api/address/{id}
-        // 📥 INPUTS: id, latitude, longitude, area, addressLine
-        // 💾 DATABASE: UPDATE Address
-        // 📤 OUTPUT: Success message
-        // 📱 USED IN SCREEN: Change Location & Edit Profile (ResidentProfileView, VisitorProfileView, LocationPickerView)
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_UPDATE
+        // Saved address aur coordinates update karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: PUT /api/address/{id}
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, decimal latitude, decimal longitude, string? country = null, string? province = null, string? city = null, string? area = null, string? locationType = "Home", string? addressLine = null)
         {
@@ -121,13 +101,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_UPDATE
 
-        // 📌 ENDPOINT 6: Delete an address
-        // 🔗 ROUTE: DELETE /api/address/{id}
-        // 📥 INPUTS: id
-        // 💾 DATABASE: DELETE FROM Address WHERE address_id = @id
-        // 📤 OUTPUT: Success message
-        // 📱 USED IN SCREEN: Admin / Address Management
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_DELETE
+        // Address delete karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: DELETE /api/address/{id}
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
@@ -140,13 +117,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_DELETE
 
-        // 📌 ENDPOINT 7: Get nearby candidates for alternates or neighbours
-        // 🔗 ROUTE: GET /api/address/nearby?currentUserId=1&role=PROVIDER&service=Milkman
-        // 📥 INPUTS: currentUserId, role ('RESIDENT' or 'PROVIDER'), service (optional)
-        // 💾 DATABASE: SELECT users with coordinates and area matching criteria
-        // 📤 OUTPUT: List of nearby users with names, contacts, and coordinates
-        // 📱 USED IN SCREEN: Add Neighbor & Find Nearby Co-workers (ResidentProfileView, VisitorProfileView)
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_NEARBY
+        // Current user ki location se qareebi users dhoondta hai. Role aur service filter kar sakta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/address/nearby
         [HttpGet("nearby")]
         public async Task<IActionResult> GetNearby(int currentUserId, string role = "RESIDENT", string? service = null)
         {
@@ -155,7 +129,8 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_NEARBY
 
-        // 📱 USED IN SCREEN: Register Screen (RegisterView) & Change Location (LocationPickerView)
+        // User ka naya address save karta hai.
+        // Endpoint: Backend helper.
         internal async Task<int> InsertAddress(int userId, decimal latitude, decimal longitude, string? country = null, string? province = null, string? city = null, string? area = null, string? locationType = null, string? addressLine = null)
         {
             var address = new Address
@@ -169,7 +144,8 @@ namespace fyp2.Controllers
             return address.AddressId;
         }
 
-        // 📱 USED IN SCREEN: Change Location & Edit Profile (ResidentProfileView, VisitorProfileView)
+        // Address ID se purani location update karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> UpdateAddress(int addressId, decimal latitude, decimal longitude, string? country = null, string? province = null, string? city = null, string? area = null, string? locationType = null, string? addressLine = null)
         {
             return await _context.Addresses.Where(a => a.AddressId == addressId)
@@ -187,13 +163,13 @@ namespace fyp2.Controllers
         // 📌 WHAT THIS FUNCTION DOES: Gets nearby users with their coordinates and area.
         //    For PROVIDER role: Filters candidates strictly to match the caller's service type
         //    (e.g., Milkman only sees Milkman, Newspaper Boy only sees Newspaper Boy).
-        // 📥 INPUTS / PARAMETERS:
         //    - currentUserId: The user requesting (to exclude self).
         //    - role: 'RESIDENT' or 'PROVIDER'.
         //    - service: Optional specific service filter override.
         // 💾 WHAT IT SAVES: Nothing (Read-only query).
         // 📤 WHAT IT RETURNS: List of users with user_name, contact_no, latitude, longitude, area, ServiceName, ServiceId.
-        // 📱 USED IN SCREEN: Add Neighbor & Find Nearby Co-workers (ResidentProfileView, VisitorProfileView)
+        // Current user ki location se qareebi users dhoondta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetNearbyUsers(int currentUserId, string role, string? service = null)
         {
             var nearbyUsers =
@@ -238,8 +214,9 @@ namespace fyp2.Controllers
             return await colleagues.ToListAsync();
         }
 
-        // 📱 USED IN SCREEN: Edit Profile & Change Location (RegisterView, ResidentProfileView, VisitorProfileView)
         // Find the most recent address before choosing whether to update or insert.
+        // User ka latest address update karta hai ya naya address banata hai.
+        // Endpoint: Backend helper.
         internal async Task<int> UpsertUserAddress(int userId, decimal latitude, decimal longitude, string? country = null, string? province = null, string? city = null, string? area = null, string? locationType = "Home", string? addressLine = null)
         {
             var existingId = await _context.Addresses

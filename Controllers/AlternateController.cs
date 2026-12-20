@@ -1,9 +1,5 @@
 // Neighbours aur coworkers ke links, search aur invitations ke API routes.
 
-// 🎓 BEGINNER GUIDE — CONTROLLER: AlternateController.cs
-// 📖 Role in Architecture: Receives HTTP requests from the iOS app (APIService) and delegates database work to its Repository.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
-
 using Microsoft.EntityFrameworkCore;
 using fyp2.Models;
 using fyp2.Data;
@@ -11,7 +7,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace fyp2.Controllers
 {
-    // 👥 ALTERNATE CONTROLLER (/api/alternates)
     // Endpoints for neighbours (residents) and backup colleagues (providers)
     [ApiController]
     [Route("api/[controller]")]
@@ -21,18 +16,18 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public AlternateController(AppDbContext context)
         {
             _context = context;
         }
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER
 
-        // 📌 WHAT THIS ENDPOINT DOES: Returns list of alternates (neighbours or backup providers).
-        // 🔗 ROUTE: GET /api/alternates/user/1
-        // 📥 INPUTS: userId.
-        // 📤 RETURNS: Array of alternates added by this user.
-        // 📱 USED IN SCREEN: Resident Profile -> Neighbors (ResidentProfileView), Visitor Profile -> Co-workers (VisitorProfileView), Out of Station Modal
         // SEARCH ID: ALTERNATE_LIST
+        // User ke saved neighbours ya coworkers list karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/alternate/user/{userId}
         [HttpGet("user/{userId}")]
         public async Task<IActionResult> GetByUser(int userId)
         {
@@ -40,14 +35,10 @@ namespace fyp2.Controllers
             return Ok(list);
         }
         // SEARCH ID: ALTERNATE_LIST
-
-        // 📌 WHAT THIS ENDPOINT DOES: Adds a new alternate.
-        // 🔗 ROUTE: POST /api/alternates
-        // 📥 INPUTS: userId, userRole, name, phone, address, locationNote, alternateType.
-        // 💾 SAVES: Writes a new row to Alternate table.
-        // 📤 RETURNS: The newly created alternateId.
-        // 📱 USED IN SCREEN: Add Neighbor (ResidentProfileView) & Add Co-worker (VisitorProfileView)
-        // SEARCH ID: ALTERNATE_LIST
+        // Alternate contact create ya update karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/alternate
         [HttpPost]
         public async Task<IActionResult> Create(
             int userId,
@@ -62,14 +53,10 @@ namespace fyp2.Controllers
             return Ok(new { message = "Alternate added successfully!", alternateId = altId });
         }
         // SEARCH ID: ALTERNATE_LIST
-
-        // 📌 WHAT THIS ENDPOINT DOES: Removes an alternate.
-        // 🔗 ROUTE: DELETE /api/alternates/1?userId=1
-        // 📥 INPUTS: id, userId.
-        // 💾 SAVES: Deletes row from Alternate table.
-        // 📤 RETURNS: Success message.
-        // 📱 USED IN SCREEN: Resident Profile -> Neighbors & Visitor Profile -> Co-workers (Delete Button)
-        // SEARCH ID: ALTERNATE_LIST
+        // User ka saved alternate remove karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: DELETE /api/alternate/{id}
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id, int userId)
         {
@@ -80,13 +67,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: ALTERNATE_LIST
 
-        // 📌 WHAT THIS ENDPOINT DOES: Updates status of an alternate (e.g., Accepting request).
-        // 🔗 ROUTE: PUT /api/alternates/1/status?status=ACTIVE
-        // 📥 INPUTS: id, status.
-        // 💾 SAVES: Updates status in Alternate table.
-        // 📤 RETURNS: Success message.
-        // 📱 USED IN SCREEN: Notifications -> Alternate Connection Request (ResidentNotificationsView, VisitorNotificationsView)
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_UPDATE_STATUS
+        // Saved alternate ka status badalta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: PUT /api/alternate/{id}/status
         [HttpPut("{id}/status")]
         public async Task<IActionResult> UpdateStatus(int id, string status = "ACTIVE")
         {
@@ -97,9 +81,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_UPDATE_STATUS
 
-        // 📌 ENDPOINT: Accept alternate / neighbour request mutually
-        // 🔗 ROUTE: POST /api/alternates/accept-request?userId=1&requesterName=anum&notificationId=12
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_ACCEPT_REQUEST
+        // Naam par based neighbour request accept karta hai aur connection save karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/alternate/accept-request
         [HttpPost("accept-request")]
         public async Task<IActionResult> AcceptRequest(
             [FromQuery] int userId,
@@ -115,10 +100,10 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_ACCEPT_REQUEST
 
-        // 📱 USED IN SCREEN: Resident Notifications (ResidentNotificationsView) & Visitor Notifications (VisitorNotificationsView)
-        // 📌 ENDPOINT: Reject alternate / neighbour request
-        // 🔗 ROUTE: POST /api/alternates/reject-request?userId=1&requesterName=anum&notificationId=12
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_REJECT_REQUEST
+        // Naam par based neighbour request reject karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/alternate/reject-request
         [HttpPost("reject-request")]
         public async Task<IActionResult> RejectRequest(
             [FromQuery] int userId,
@@ -130,10 +115,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_REJECT_REQUEST
 
-        // 📱 USED IN SCREEN: Resident Profile -> Add Neighbor (ResidentProfileView) & Visitor Profile -> Find Nearby Service Providers (VisitorProfileView)
-        // 📌 WHAT THIS ENDPOINT DOES: Searches registered nearby residents or same-service co-workers within radiusMeters, sorted nearest first.
-        // 🔗 ROUTE: GET /api/alternates/nearby?userId=1&role=PROVIDER&radiusMeters=5000
         // SEARCH ID: ALTERNATE_SEARCH
+        // Radius aur role se neighbours ya coworkers dhoondta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/alternate/nearby
         [HttpGet("nearby")]
         public async Task<IActionResult> GetNearbyCandidates([FromQuery] int userId, [FromQuery] string role = "RESIDENT", [FromQuery] int radiusMeters = 5000)
         {
@@ -143,17 +129,28 @@ namespace fyp2.Controllers
         // SEARCH ID: ALTERNATE_SEARCH
 
         // SEARCH ID: ALTERNATE_INVITE
+        // User ki sent aur received alternate invitations deta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/alternate/invitations/user/{userId:int}
         [HttpGet("invitations/user/{userId:int}")]
-        public async Task<IActionResult> GetInvitations(int userId) => Ok(await GetInvitationsAlternate(userId));
+        public async Task<IActionResult> GetInvitations(int userId)
+        {
+            return Ok(await GetInvitationsAlternate(userId));
+        }
         // SEARCH ID: ALTERNATE_INVITE
-
-        // SEARCH ID: ALTERNATE_INVITE
+        // Do accounts ke darmiyan connection invitation bhejta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/alternate/invitations
         [HttpPost("invitations")]
         // Requester aur invitee ki IDs se nearby account ko invitation bhejta hai.
         public async Task<IActionResult> SendInvitation(InvitationRequest request)
         {
             if (request.RequesterId <= 0 || request.InviteeId <= 0 || request.RequesterId == request.InviteeId)
+            {
                 return BadRequest(new { message = "Choose another account to invite." });
+            }
 
             try
             {
@@ -169,21 +166,28 @@ namespace fyp2.Controllers
         // SEARCH ID: ALTERNATE_INVITE
 
         // SEARCH ID: ALTERNATE_INVITE_REPLY
+        // Pending invitation accept, reject ya cancel karta hai.
+        // Frontend: Resident / Visitor Dashboard.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: PUT /api/alternate/invitations/{id:int}
         [HttpPut("invitations/{id:int}")]
         public async Task<IActionResult> RespondToInvitation(int id, InvitationResponse response)
         {
             if (response.Status is not ("ACCEPTED" or "REJECTED" or "CANCELLED"))
+            {
                 return BadRequest(new { message = "Invalid invitation status." });
+            }
 
             if (!await RespondToInvitationAlternate(id, response.UserId, response.Status))
+            {
                 return NotFound(new { message = "The pending invitation was not found." });
+            }
 
             return Ok(new { message = "Invitation updated." });
         }
         // SEARCH ID: ALTERNATE_INVITE_REPLY
 
         // 📌 WHAT THIS FUNCTION DOES: Adds a new alternate (neighbour or colleague).
-        // 📥 INPUTS / PARAMETERS:
         //    - userId: The resident or provider adding the alternate.
         //    - userRole: 'RESIDENT' or 'PROVIDER'.
         //    - name: Name of the alternate (e.g. "Ahmad Raza").
@@ -193,7 +197,8 @@ namespace fyp2.Controllers
         //    - alternateType: 'NEIGHBOUR', 'FAMILY', 'COLLEAGUE', 'BACKUP'.
         // 💾 WHAT IT SAVES: Inserts a new row into the Alternate table.
         // 📤 WHAT IT RETURNS: The newly generated alternate_id.
-        // 📱 USED IN SCREEN: Add Neighbor (ResidentProfileView) & Add Co-worker (VisitorProfileView)
+        // Alternate contact create karta hai ya uski details update karta hai.
+        // Endpoint: Backend helper.
         private async Task<int> InsertAlternate(int userId, string userRole, string name, string phone, string? address, string? locationNote, string alternateType)
         {
 
@@ -226,11 +231,11 @@ namespace fyp2.Controllers
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Gets all alternates added by a user.
-        // 📥 INPUTS / PARAMETERS:
         //    - userId: The ID of the resident or provider.
         // 💾 WHAT IT SAVES: Nothing (Read-only query).
         // 📤 WHAT IT RETURNS: List of neighbours or backup colleagues for this user.
-        // 📱 USED IN SCREEN: Resident Profile -> Neighbors, Visitor Profile -> Co-workers, Out of Station Modal
+        // User ke alternate contacts parhta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetByUserAlternate(int userId)
         {
 
@@ -287,14 +292,12 @@ namespace fyp2.Controllers
         }
 
         // 📌 FUNCTION: Accept neighbour/alternate request mutually
-        // 📥 INPUTS: userId (accepter), requesterName, notificationId
-        // 💾 DATABASE:
         //    1. Inserts requester into accepter's Alternate table
         //    2. Inserts accepter into requester's Alternate table
         //    3. Deletes notification for accepter
         //    4. Sends informational confirmation to requester (NO 'Request' in title)
-        // 📤 OUTPUT: (bool success, string message, dynamic neighbour)
-        // 📱 USED IN SCREEN: Notifications -> Accept Neighbor / Co-worker Request (Mutual Connection)
+        // Neighbour request accept karke alternate connection banata hai.
+        // Endpoint: Backend helper.
         private async Task<(bool success, string message, dynamic? neighbour)> AcceptNeighbourRequest(int userId, string requesterName, int notificationId = 0)
         {
 
@@ -448,7 +451,8 @@ namespace fyp2.Controllers
             });
         }
 
-        // 📱 USED IN SCREEN: Notifications -> Reject Neighbor / Co-worker Request
+        // Neighbour request reject karta hai.
+        // Endpoint: Backend helper.
         private async Task<bool> RejectNeighbourRequest(int userId, string requesterName, int notificationId = 0)
         {
 
@@ -494,9 +498,10 @@ namespace fyp2.Controllers
             return true;
         }
 
-        // 📱 USED IN SCREEN: Resident Profile -> Add Neighbor (ResidentProfileView) & Visitor Profile -> Find Nearby Service Providers (VisitorProfileView)
         // 📌 WHAT THIS FUNCTION DOES: Searches registered nearby residents or same-service providers
         //    within a custom radius in meters using Haversine distance, sorted nearest first.
+        // Role aur distance se qareebi alternate candidates dhoondta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<object>> GetNearbyCandidatesAlternate(int userId, string role, int radiusMeters = 5000)
         {
             string roleUpper = (role ?? "RESIDENT").ToUpperInvariant();
@@ -560,12 +565,18 @@ namespace fyp2.Controllers
             foreach (var r in rows)
             {
                 string name = (string)(r.user_name ?? "");
-                if (string.IsNullOrWhiteSpace(name) || existingNames.Contains(name.Trim().ToLowerInvariant())) continue;
+                if (string.IsNullOrWhiteSpace(name) || existingNames.Contains(name.Trim().ToLowerInvariant()))
+                {
+                    continue;
+                }
 
                 double lat = r.latitude != null ? Convert.ToDouble(r.latitude) : myLat;
                 double lng = r.longitude != null ? Convert.ToDouble(r.longitude) : myLng;
                 double dist = CalculateDistanceMeters(myLat, myLng, lat, lng);
-                if (dist > radiusMeters) continue;
+                if (dist > radiusMeters)
+                {
+                    continue;
+                }
 
                 list.Add((dist, new
                 {
@@ -584,6 +595,8 @@ namespace fyp2.Controllers
             return list.OrderBy(x => x.dist).Select(x => x.dto).ToList();
         }
 
+        // Do locations ka fasla meters mein nikalta hai.
+        // Endpoint: Backend helper.
         private static double CalculateDistanceMeters(double lat1, double lon1, double lat2, double lon2)
         {
             const double R = 6371000.0;

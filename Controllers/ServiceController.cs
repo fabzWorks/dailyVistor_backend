@@ -16,6 +16,7 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_SERVICE_CONTROLLER_SERVICE_CONTROLLER_SERVICE_CONTROLLER
         private readonly AppDbContext _context;
 
+        // Controller ko uski database aur service dependencies deta hai.
         public ServiceController(AppDbContext context)
         {
             _context = context;
@@ -23,6 +24,9 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_SERVICE_CONTROLLER_SERVICE_CONTROLLER_SERVICE_CONTROLLER
 
         // SEARCH ID: CATALOG_SERVICE_LIST
+        // Service entry create karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: POST /api/service
         [HttpPost]
         public async Task<IActionResult> Create(string service)
         {
@@ -41,6 +45,9 @@ namespace fyp2.Controllers
 
         // GET /api/service. Website ki service list yahan se aati hai.
         // SEARCH ID: CATALOG_SERVICE_LIST
+        // Services list karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/service
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
@@ -50,6 +57,9 @@ namespace fyp2.Controllers
         // SEARCH ID: CATALOG_SERVICE_LIST
 
         // SEARCH ID: BACKEND_SERVICE_CONTROLLER_SERVICE_CONTROLLER_GET_BY_ID
+        // Service ID se ek entry deta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: GET /api/service/{id}
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
@@ -63,6 +73,9 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_SERVICE_CONTROLLER_SERVICE_CONTROLLER_GET_BY_ID
 
         // SEARCH ID: BACKEND_SERVICE_CONTROLLER_SERVICE_CONTROLLER_UPDATE
+        // Service ka naam update karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: PUT /api/service/{id}
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, string service)
         {
@@ -77,6 +90,9 @@ namespace fyp2.Controllers
         // SEARCH ID: BACKEND_SERVICE_CONTROLLER_SERVICE_CONTROLLER_UPDATE
 
         // SEARCH ID: BACKEND_SERVICE_CONTROLLER_SERVICE_CONTROLLER_DELETE
+        // Service entry delete karta hai.
+        // Base URL: http://127.0.0.1:5298
+        // Endpoint: DELETE /api/service/{id}
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {

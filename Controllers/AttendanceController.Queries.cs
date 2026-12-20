@@ -1,21 +1,6 @@
-// =====================================================
-// FILE: AttendanceController.Queries.cs
-// PURPOSE: Subscription ki attendance aur billing month se total ya breakdown nikalo aur payment panel ko do. User ki per-date adjustment requests ko pending/saved changes ke liye parho. Resident ya provider ki selected date ki scheduled deliveries aur recorded status load karo.
-// SCREEN / FEATURE: Monthly billing, Service day change list, Attendance delivery list
-// PARENT / CALLER: AttendanceController.cs, PaymentController.cs, Program.cs dependency injection
-// RELATED FRONTEND: ServiceDetailScreen.jsx, SubscriptionPayments.jsx, ResidentRecordDetail.jsx, useBilling.js, billingService.js, useCommunityData.js, communityService.js, ResidentHomeDays.jsx, VisitorHome.jsx
-// BACKEND CONTROLLER: AttendanceController.cs, PaymentController.cs
 // BACKEND DATA ACCESS: AttendanceController.Queries.cs, PaymentController.cs, AttendanceController.cs
-// DATABASE TABLES: Attendance, Subscription, ServiceProvider, Service, OutOfStation, User, Address, Alternate, Payment
-// API ENDPOINTS: GET /api/attendance/subscription/{subscriptionId}, GET /api/payment/subscription/{subscriptionId}, GET /api/payments/subscription/{subscriptionId}, GET /api/payment/subscription/{subscriptionId}/breakdown, GET /api/payments/subscription/{subscriptionId}/breakdown, GET /api/attendance/subscription/{id}, GET /api/payments/subscription/{id}, GET /api/attendance/adjustment-requests/user/{userId}, GET /api/attendance/adjustment-requests/user/{id}, GET /api/attendance/today/{providerId}, GET /api/attendance/resident/{residentId}, GET /api/attendance/resident/{id}
-// FUNCTIONALITIES: GetBySubscription, GetAdjustmentRequests, GetTodayJobsForProvider, GetJobsForResident
-// COMMON CHANGES: Naya filter ya field ho to WHERE/SELECT/INSERT aur Dapper parameters match rakho. JOIN key ya transaction boundary badalne se ghalat ya adhoora data aa sakta hai.
 
 // Date ya subscription se delivery aur attendance rows nikalta hai.
-
-// 🎓 BEGINNER GUIDE — REPOSITORIE: AttendanceController.Queries.cs
-// 📖 Role in Architecture: Runs plain, readable MySQL SQL queries using Dapper to read/save data in the FYP2 database.
-// 📱 Every function below has a 'USED IN SCREEN:' comment showing which iOS screen calls it.
 
 using System.Globalization;
 using fyp2.Models;
@@ -27,16 +12,13 @@ namespace fyp2.Controllers
     public partial class AttendanceController
     {
         // 📌 WHAT THIS FUNCTION DOES: Gets monthly calendar attendance records for a subscription.
-        // 📥 INPUTS / PARAMETERS:
         //    - subscriptionId: The subscription to check.
         //    - year (optional): e.g. 2026.
         //    - month (optional): e.g. 2 (for February).
         // 💾 WHAT IT SAVES: Nothing (Read-only query).
         // 📤 WHAT IT RETURNS: List of daily attendance records for the calendar view.
-        // 📱 USED IN SCREEN: Resident Record Calendar (ResidentRecordDetailView) & Provider Record Calendar (ResidentSubscriptionDetailView)
-        // PURPOSE: Subscription ki attendance aur billing month se total ya breakdown nikalo aur payment panel ko do.
-        // DATA SOURCE: Caller arguments (int subscriptionId, int? year = null, int? month = null) deta hai. SQL data Attendance se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → GetBySubscription, PaymentController.cs → GetMonthlyPayment, PaymentController.cs → GetMonthlyBreakdown, PaymentController.cs → GetOrCalculateMonthlyPayment, PaymentController.cs → GetMonthlyBreakdown, ServiceDetailScreen.jsx → ServiceDetailScreen.
+        // Subscription ki date ya month ke hisaab se attendance parhta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetBySubscriptionAttendance(int subscriptionId, int? year = null, int? month = null)
         {
             await ProcessAttendanceTimeouts(subscriptionId);
@@ -62,9 +44,8 @@ namespace fyp2.Controllers
         }
 
         // Find pending visit changes for a resident or the provider of that service.
-        // PURPOSE: User ki per-date adjustment requests ko pending/saved changes ke liye parho.
-        // DATA SOURCE: Caller arguments (int userId) deta hai. SQL data Attendance, Subscription, ServiceProvider, Service se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → GetAdjustmentRequests, useCommunityData.js → useCommunityData, useCommunityData.js → reload, communityService.js → getServiceDayChanges.
+        // User ki service-day change requests parhta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetAdjustmentRequestsAttendance(int userId)
         {
             return (IEnumerable<dynamic>)await (from a in _context.AttendanceRecords
@@ -90,15 +71,12 @@ namespace fyp2.Controllers
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Gets today's delivery jobs for a provider's route.
-        // 📥 INPUTS / PARAMETERS:
         //    - providerId: The service provider's ID.
         //    - date (optional): Defaults to today's date.
         // 💾 WHAT IT SAVES: Nothing (Read-only query).
         // 📤 WHAT IT RETURNS: List of households to deliver to today with current visit status.
-        // 📱 USED IN SCREEN: Visitor Home Timeline (VisitorHomeView) & Visitor Activity Tab (VisitorActivityView)
-        // PURPOSE: Resident ya provider ki selected date ki scheduled deliveries aur recorded status load karo.
-        // DATA SOURCE: Caller arguments (int providerId, DateTime? date = null) deta hai. SQL data Subscription, ServiceProvider, OutOfStation, User, Address, Service, Attendance se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → GetTodayJobs, AttendanceController.cs → GetResidentSchedule, AttendanceController.cs → IsScheduledForDate, AttendanceController.cs → ParseSlotTime, ResidentHomeDays.jsx → useResidentHomeDays, ResidentHomeDays.jsx → useEffect.
+        // Provider ke liye selected date ki jobs aur visit status banata hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetTodayJobsForProvider(int providerId, DateTime? date = null)
         {
             if (date == null || date.Value.Date <= _clock.Today)
@@ -143,7 +121,10 @@ namespace fyp2.Controllers
                 .Where(row => row.ProviderId == providerId)
                 .Select(row => row.UserId)
                 .FirstOrDefaultAsync();
-            if (currentProvUserId == 0) currentProvUserId = providerId;
+            if (currentProvUserId == 0)
+            {
+                currentProvUserId = providerId;
+            }
 
             // Check which subscriptions of this provider are out-of-station (paused or transferred) today
             var selfOosRows = ((IEnumerable<dynamic>)await (from oos in _context.OutOfStationPeriods
@@ -206,7 +187,10 @@ namespace fyp2.Controllers
                     .ThenByDescending(row => row.OosId)
                     .Select(row => new { action = row.Action, alternate_user_id = row.AlternateUserId })
                     .FirstOrDefaultAsync();
-                if (residentLeave is not null && (string)residentLeave.action == "PAUSE") continue;
+                if (residentLeave is not null && (string)residentLeave.action == "PAUSE")
+                {
+                    continue;
+                }
                 int? neighbourId = residentLeave == null ? null : (int?)residentLeave.alternate_user_id;
                 int destinationUserId = neighbourId ?? resId;
 
@@ -258,10 +242,22 @@ namespace fyp2.Controllers
                 decimal? reqQty = null;
                 if (att != null)
                 {
-                    try { if (att.is_skipped != null) attSkipped = Convert.ToInt32(att.is_skipped); } catch {}
-                    try { if (att.quantity != null) attQty = Convert.ToDecimal(att.quantity); } catch {}
-                    try { if (att.requested_is_skipped != null) reqSkipped = Convert.ToInt32(att.requested_is_skipped); } catch {}
-                    try { if (att.requested_quantity != null) reqQty = Convert.ToDecimal(att.requested_quantity); } catch {}
+                    try { if (att.is_skipped != null)
+                    {
+                        attSkipped = Convert.ToInt32(att.is_skipped);
+                    } } catch {}
+                    try { if (att.quantity != null)
+                    {
+                        attQty = Convert.ToDecimal(att.quantity);
+                    } } catch {}
+                    try { if (att.requested_is_skipped != null)
+                    {
+                        reqSkipped = Convert.ToInt32(att.requested_is_skipped);
+                    } } catch {}
+                    try { if (att.requested_quantity != null)
+                    {
+                        reqQty = Convert.ToDecimal(att.requested_quantity);
+                    } } catch {}
                 }
 
                 result.Add(new
@@ -300,15 +296,12 @@ namespace fyp2.Controllers
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Gets daily service schedule or history for a resident.
-        // 📥 INPUTS / PARAMETERS:
         //    - residentId: The resident's User ID.
         //    - date (optional): Defaults to today's date.
         // 💾 WHAT IT SAVES: Nothing (Read-only query).
         // 📤 WHAT IT RETURNS: List of services taken or to be taken on this date with status and quantity.
-        // 📱 USED IN SCREEN: Resident Home (ResidentHomeView) & Resident Activity Tab (ResidentStatusView)
-        // PURPOSE: Resident ya provider ki selected date ki scheduled deliveries aur recorded status load karo.
-        // DATA SOURCE: Caller arguments (int residentId, DateTime? date = null) deta hai. SQL data Subscription, ServiceProvider, User, OutOfStation, Alternate, Service, Attendance se aata ya us mein jata hai.
-        // RELATED FILES: AttendanceController.cs → GetResidentSchedule, AttendanceController.cs → GetTodayJobs, AttendanceController.cs → IsScheduledForDate, AttendanceController.cs → ParseSlotTime, ResidentHomeDays.jsx → useResidentHomeDays, ResidentHomeDays.jsx → useEffect.
+        // Resident ki selected date ki deliveries aur visit status parhta hai.
+        // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetJobsForResident(int residentId, DateTime? date = null)
         {
             if (date == null || date.Value.Date <= _clock.Today)
@@ -421,10 +414,22 @@ namespace fyp2.Controllers
                 decimal? reqQty = null;
                 if (att != null)
                 {
-                    try { if (att.is_skipped != null) attSkipped = Convert.ToInt32(att.is_skipped); } catch {}
-                    try { if (att.quantity != null) attQty = Convert.ToDecimal(att.quantity); } catch {}
-                    try { if (att.requested_is_skipped != null) reqSkipped = Convert.ToInt32(att.requested_is_skipped); } catch {}
-                    try { if (att.requested_quantity != null) reqQty = Convert.ToDecimal(att.requested_quantity); } catch {}
+                    try { if (att.is_skipped != null)
+                    {
+                        attSkipped = Convert.ToInt32(att.is_skipped);
+                    } } catch {}
+                    try { if (att.quantity != null)
+                    {
+                        attQty = Convert.ToDecimal(att.quantity);
+                    } } catch {}
+                    try { if (att.requested_is_skipped != null)
+                    {
+                        reqSkipped = Convert.ToInt32(att.requested_is_skipped);
+                    } } catch {}
+                    try { if (att.requested_quantity != null)
+                    {
+                        reqQty = Convert.ToDecimal(att.requested_quantity);
+                    } } catch {}
                 }
 
                 result.Add(new
@@ -508,7 +513,10 @@ namespace fyp2.Controllers
                 foreach (var nSub in neighborSubs)
                 {
                     int nSubId = (int)nSub.subscription_id;
-                    if (!addedDelegatedSubIds.Add(nSubId)) continue;
+                    if (!addedDelegatedSubIds.Add(nSubId))
+                    {
+                        continue;
+                    }
                     int nProvId = (int)nSub.provider_id;
                     int nSrvId = (int)nSub.service_id;
 
@@ -552,10 +560,22 @@ namespace fyp2.Controllers
                     decimal? reqQty = null;
                     if (att != null)
                     {
-                        try { if (att.is_skipped != null) attSkipped = Convert.ToInt32(att.is_skipped); } catch {}
-                        try { if (att.quantity != null) attQty = Convert.ToDecimal(att.quantity); } catch {}
-                        try { if (att.requested_is_skipped != null) reqSkipped = Convert.ToInt32(att.requested_is_skipped); } catch {}
-                        try { if (att.requested_quantity != null) reqQty = Convert.ToDecimal(att.requested_quantity); } catch {}
+                        try { if (att.is_skipped != null)
+                        {
+                            attSkipped = Convert.ToInt32(att.is_skipped);
+                        } } catch {}
+                        try { if (att.quantity != null)
+                        {
+                            attQty = Convert.ToDecimal(att.quantity);
+                        } } catch {}
+                        try { if (att.requested_is_skipped != null)
+                        {
+                            reqSkipped = Convert.ToInt32(att.requested_is_skipped);
+                        } } catch {}
+                        try { if (att.requested_quantity != null)
+                        {
+                            reqQty = Convert.ToDecimal(att.requested_quantity);
+                        } } catch {}
                     }
 
                     result.Add(new

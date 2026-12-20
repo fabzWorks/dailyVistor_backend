@@ -1,20 +1,6 @@
-// =====================================================
-// FILE: OutOfStationController.Respond.cs
-// PURPOSE: Coverage recipient ka accept action le kar delegation status refresh karo. Coverage recipient ka decline action le kar delegation ka updated result dikhao.
-// SCREEN / FEATURE: Out of Station coverage accept, Out of Station coverage decline
-// PARENT / CALLER: OutOfStationController.cs, Program.cs dependency injection
-// RELATED FRONTEND: CoverageRequestCard.jsx, useCommunityData.js, communityService.js
-// BACKEND CONTROLLER: OutOfStationController.cs
 // BACKEND DATA ACCESS: OutOfStationController.Respond.cs
-// DATABASE TABLES: OutOfStation, Alternate, User, Address, Subscription, Service, Notification, ServiceProvider
-// API ENDPOINTS: POST /api/outofstation/respond
-// FUNCTIONALITIES: Respond
-// COMMON CHANGES: Naya filter ya field ho to WHERE/SELECT/INSERT aur Dapper parameters match rakho. JOIN key ya transaction boundary badalne se ghalat ya adhoora data aa sakta hai.
 
 // Alternate ka coverage jawab record karta hai.
-
-// 🎓 BEGINNER GUIDE — OUT OF STATION REPOSITORY (ACCEPT / DECLINE COVERAGE)
-// 📖 Clean modular partial file so you can find & edit code in seconds!
 
 using fyp2.Models;
 using Microsoft.EntityFrameworkCore;
@@ -24,19 +10,12 @@ namespace fyp2.Controllers
 {
     public partial class OutOfStationController
     {
-        // 📱 USED IN SCREEN: Notifications -> Accept / Decline Out of Station Coverage Request
-        // PURPOSE: Coverage recipient ka accept action le kar delegation status refresh karo.
-        // DATA SOURCE: Caller arguments (int oosId, int alternateUserId, string action) deta hai. SQL data OutOfStation, Alternate, User, Address, Subscription, Service, Notification, ServiceProvider se aata ya us mein jata hai.
-        // WORKING: oosId, alternateUserId aur action se eligible coverage decision resolve hota hai. Related records aur notification changes response ke sath return hote hain.
-        // RELATED FILES: OutOfStationController.cs → Respond, CoverageRequestCard.jsx → CoverageRequestCard, useCommunityData.js → respondToCoverage, communityService.js → updateCoverageRequest.
+        // Alternate user ka delegation response save karta hai.
+        // Endpoint: Backend helper.
         private async Task<dynamic> RespondOutOfStationRequest(int oosId, int alternateUserId, string action)
         {
             await ExpireOldOutOfStation();
 
-            // PURPOSE: OOS COVERAGE LOOKUP ka backend qadam trace karna.
-            // DATA SOURCE: oosId se incoming coverage kis plan ki hai, is ki lookup hoti hai.
-            // WORKING: OutOfStation row ka current status aur alternate ki identity aglay validation aur accept/decline branch ko milti hai.
-            // RELATED FILES: OutOfStationController.Respond.cs → Respond. Complete caller flow ke liye OOS_REQUEST_ACCEPT search karo.
             var oos = (dynamic?)await _context.OutOfStationPeriods
                 .Where(row => row.OosId == oosId)
                 .Select(row => new
