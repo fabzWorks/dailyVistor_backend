@@ -39,3 +39,4 @@ C:\Users\rehan\OneDrive\Desktop\linqprojectfull\AliRaza_Work\FYP_Organized_Copy\
 C:\Users\rehan\OneDrive\Desktop\linqprojectfull\AliRaza_Work\FYP_Organized_Copy\backend\backend\obj\Debug\net9.0\fyp2.pdb
 C:\Users\rehan\OneDrive\Desktop\linqprojectfull\AliRaza_Work\FYP_Organized_Copy\backend\backend\obj\Debug\net9.0\fyp2.genruntimeconfig.cache
 C:\Users\rehan\OneDrive\Desktop\linqprojectfull\AliRaza_Work\FYP_Organized_Copy\backend\backend\obj\Debug\net9.0\ref\fyp2.dll
+C:\Users\rehan\OneDrive\Desktop\linqprojectfull\AliRaza_Work\FYP_Organized_Copy\backend\backend\obj\Debug\net9.0\fyp2.sourcelink.json
