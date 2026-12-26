@@ -121,7 +121,7 @@ builder.Services.AddEndpointsApiExplorer();
 // START TASK: BUILDER SERVICES ADD SWAGGER GEN C
 // SEARCH ID: BACKEND_PROGRAM_BUILDER_SERVICES_ADD_SWAGGER_GEN_C
 // =====================================================
-// PURPOSE: builder Services Add Swagger Gen c ka application qadam chalana.
+// PURPOSE: builder Services Add Swagger Gen c ka6 application qadam chalana.
 // DATA SOURCE: Inputs current module ke declarations aur imported dependencies se milte hain.
 // WORKING: Backend startup code is qadam par builder.Services.AddSwaggerGen(c => execute karta hai.
 // RELATED FILES: —.
