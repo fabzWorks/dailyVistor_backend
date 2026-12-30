@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("fyp2")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+95855fb4bc3b4fd7b415c76dd524b52938e9b42e")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+aef36fe799f55a85add6d5db2dffa0397b9080a0")]
 [assembly: System.Reflection.AssemblyProductAttribute("fyp2")]
 [assembly: System.Reflection.AssemblyTitleAttribute("fyp2")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
