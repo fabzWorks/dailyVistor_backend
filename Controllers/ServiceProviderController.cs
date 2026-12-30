@@ -18,10 +18,9 @@ namespace fyp2.Controllers
         private readonly AppDbContext _context;
 
         // Controller ko uski database aur service dependencies deta hai.
-        public ServiceProviderController(AppDbContext context, ClockReading clock)
+        public ServiceProviderController(AppDbContext context)
         {
             _context = context;
-            _clock = clock;
         }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER
 
@@ -30,7 +29,6 @@ namespace fyp2.Controllers
         // User ke liye service provider profile create karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/serviceprovider
-        [HttpPost]
         public async Task<IActionResult> Create(int userId, int serviceRadiusKm, int serviceId)
         {
             try
@@ -40,7 +38,7 @@ namespace fyp2.Controllers
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
         }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_CREATE
@@ -50,14 +48,21 @@ namespace fyp2.Controllers
         // Provider profiles list karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/serviceprovider
-        [HttpGet]
         public async Task<IActionResult> GetAll()
+        {
+        try
         {
             var providers = await ProviderProfiles()
                 .OrderBy(provider => provider.ProviderId)
                 .ToListAsync();
             return Ok(providers);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_GET_ALL
 
         // 📥 INPUT: id (provider_id)
@@ -69,13 +74,21 @@ namespace fyp2.Controllers
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
+        try
+        {
             var provider = await ProviderProfiles().FirstOrDefaultAsync(provider => provider.ProviderId == id);
             if (provider == null)
             {
                 return NotFound(new { message = $"Provider with ID {id} not found" });
             }
             return Ok(provider);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_GET_BY_ID
 
         // 📥 INPUT: userId
@@ -87,13 +100,21 @@ namespace fyp2.Controllers
         [HttpGet("user/{userId}")]
         public async Task<IActionResult> GetByUserId(int userId)
         {
+        try
+        {
             var provider = await ProviderProfiles().FirstOrDefaultAsync(provider => provider.UserId == userId);
             if (provider == null)
             {
                 return NotFound(new { message = $"Provider for User ID {userId} not found" });
             }
             return Ok(provider);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PROFILE_LOAD
 
         // 📥 INPUT: serviceId (1=Milk, 2=Garbage, 3=Newspaper)
@@ -101,14 +122,21 @@ namespace fyp2.Controllers
         // Service ID se providers list karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/serviceprovider/service/{serviceId}
-        [HttpGet("service/{serviceId}")]
         public async Task<IActionResult> GetByServiceId(int serviceId)
+        {
+        try
         {
             var providers = await ProviderProfiles()
                 .Where(provider => provider.ServiceId == serviceId)
                 .ToListAsync();
             return Ok(providers);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_GET_BY_SERVICE_ID
 
         // 📥 INPUT: userId, serviceId
@@ -116,20 +144,28 @@ namespace fyp2.Controllers
         // User ki location se selected service ke nearby providers dhoondta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/serviceprovider/nearby/{userId}
-        [HttpGet("nearby/{userId}")]
         public async Task<IActionResult> GetNearby(int userId, [FromQuery] int serviceId)
+        {
+        try
         {
             var nearbyProviders = await GetNearbyProviders(userId, serviceId);
             return Ok(nearbyProviders);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_GET_NEARBY
 
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_UPDATE
         // Provider ki service aur radius update karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: PUT /api/serviceprovider/{userId}
-        [HttpPut("{userId}")]
         public async Task<IActionResult> Update(int userId, int serviceRadiusKm, int serviceId)
+        {
+        try
         {
             var rows = await UpdateServiceProvider(userId, serviceRadiusKm, serviceId);
             if (rows == 0)
@@ -137,7 +173,13 @@ namespace fyp2.Controllers
                 return NotFound(new { message = $"Provider for User ID {userId} not found" });
             }
             return Ok(new { message = "Provider profile updated successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_UPDATE
 
         //    the main-service lock when active subscriptions or co-workers exist.
@@ -145,8 +187,9 @@ namespace fyp2.Controllers
         // Provider ki service settings update karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: PUT /api/serviceprovider/{userId}/service-settings
-        [HttpPut("{userId}/service-settings")]
         public async Task<IActionResult> UpdateServiceSettings(int userId, [FromQuery] int serviceRadiusKm, [FromQuery] int? serviceId = null)
+        {
+        try
         {
             var (success, message, data) = await UpdateServiceSettingsServiceProvider(userId, serviceRadiusKm, serviceId);
             if (!success)
@@ -154,7 +197,13 @@ namespace fyp2.Controllers
                 return BadRequest(new { message, data });
             }
             return Ok(new { message, data });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PROFILE_SERVICE_SETTINGS
 
         // 📥 INPUT: id (provider_id)
@@ -162,8 +211,9 @@ namespace fyp2.Controllers
         // Provider profile delete karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: DELETE /api/serviceprovider/{id}
-        [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
+        {
+        try
         {
             var rows = await _context.ServiceProviders
                 .Where(row => row.ProviderId == id)
@@ -173,7 +223,13 @@ namespace fyp2.Controllers
                 return NotFound(new { message = $"Provider with ID {id} not found" });
             }
             return Ok(new { message = "Provider deleted successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_DELETE
 
         // 📥 INPUT: residentId, serviceType, selectedDays, fromTime, toTime, radius
@@ -187,10 +243,6 @@ namespace fyp2.Controllers
         // Endpoint: GET /api/serviceprovider/find-provider
         // Endpoint: GET /api/residents/find-provider
         [HttpPost("find-provider")]
-        [HttpPost("/api/residents/find-provider")]
-        [HttpPost("search")]
-        [HttpGet("find-provider")]
-        [HttpGet("/api/residents/find-provider")]
         public async Task<IActionResult> FindProvider(
             [FromBody] JsonElement? rawBody,
             [FromQuery] int? residentIdQuery,
@@ -251,7 +303,6 @@ namespace fyp2.Controllers
         // Subscription se linked provider rating aur review save karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/serviceprovider/rate
-        [HttpPost("rate")]
         public async Task<IActionResult> RateProvider([FromBody] JsonElement body)
         {
             try
@@ -457,7 +508,6 @@ namespace fyp2.Controllers
                 };
         }
 
-        private readonly ClockReading _clock;
 
         // 📌 WHAT THIS FUNCTION DOES: Creates a new service provider profile
         // 📥 INPUT: userId, serviceRadiusKm (e.g. 10), serviceId (1=Milk, 2=Garbage, 3=News)

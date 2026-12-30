@@ -37,6 +37,27 @@ public sealed class ServiceRequest
     [Column("status")]
     public string? Status { get; set; } = "PENDING";
 
+    [Column("request_type")]
+    public string RequestType { get; set; } = "SUBSCRIPTION";
+
+    [Column("billing_cycle")]
+    public string BillingCycle { get; set; } = "MONTHLY";
+
+    [Column("total_amount", TypeName = "decimal(10,2)")]
+    public decimal? TotalAmount { get; set; }
+
+    [Column("payment_status")]
+    public string? PaymentStatus { get; set; } = "NONE";
+
+    [Column("payment_method")]
+    public string? PaymentMethod { get; set; }
+
+    [Column("paid_at")]
+    public DateTime? PaidAt { get; set; }
+
+    [Column("delivered_at")]
+    public DateTime? DeliveredAt { get; set; }
+
     [Column("notes")]
     public string? Notes { get; set; }
 

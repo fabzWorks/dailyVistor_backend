@@ -42,8 +42,9 @@ namespace fyp2.Controllers
         // Email aur password validate karke user account create karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/user
-        [HttpPost]
         public async Task<IActionResult> Create(string userName, string userEmail, string userPassword, string role = "RESIDENT", string? gender = null, string? contactNo = null, string? userImage = null)
+        {
+        try
         {
             if (string.IsNullOrWhiteSpace(userEmail) || string.IsNullOrWhiteSpace(userPassword))
             {
@@ -58,7 +59,13 @@ namespace fyp2.Controllers
 
             int id = await CreateUser(userName, userEmail, userPassword, role, gender, contactNo, userImage);
             return CreatedAtAction(nameof(GetById), new { id }, new { message = "User created successfully", userId = id });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
 
         // Users ki list profile fields, addresses aur resident subscriptions ke saath deta hai.
         // Frontend: Users List (/test).
@@ -66,6 +73,8 @@ namespace fyp2.Controllers
         // Endpoint: GET /api/user
         [HttpGet]
         public async Task<IActionResult> GetAll()
+        {
+        try
         {
             var users = await _context.Users
                 .AsNoTracking()
@@ -85,15 +94,23 @@ namespace fyp2.Controllers
                     addresses = _context.Addresses
                         .Where(a => a.UserId == u.UserId)
                         .OrderByDescending(a => a.AddressId)
+                        .Select(a => new { a.AddressId, a.UserId, a.Latitude, a.Longitude, a.Country, a.Province, a.City, a.Area, a.LocationType, a.AddressLine, a.CreatedAt })
                         .ToList(),
                     subscriptions = _context.Subscriptions
                         .Where(s => s.ResidentId == u.UserId)
                         .OrderByDescending(s => s.SubscriptionId)
+                        .Select(s => new { s.SubscriptionId, s.RequestId, s.ResidentId, s.ProviderId, s.ServiceId, s.ProductDetails, s.Schedule, s.VisitTime, s.VisitEndTime, s.DailyRate, s.BillingCycle, s.StartDate, s.Status, s.CreatedAt })
                         .ToList()
                 })
                 .ToListAsync();
             return Ok(users);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
 
         // Ek user ki profile, addresses aur resident subscriptions deta hai.
         // Frontend: Resident / Visitor Dashboard, Shared Edit Profile.
@@ -101,6 +118,8 @@ namespace fyp2.Controllers
         // Endpoint: GET /api/user/{id}
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
+        {
+        try
         {
             var user = await _context.Users
                 .Where(u => u.UserId == id)
@@ -118,11 +137,13 @@ namespace fyp2.Controllers
                     addresses = _context.Addresses
                         .Where(a => a.UserId == u.UserId)
                         .OrderByDescending(a => a.AddressId)
+                        .Select(a => new { a.AddressId, a.UserId, a.Latitude, a.Longitude, a.Country, a.Province, a.City, a.Area, a.LocationType, a.AddressLine, a.CreatedAt })
                         .ToList(),
 
                     subscriptions = _context.Subscriptions
                         .Where(s => s.ResidentId == u.UserId)
                         .OrderByDescending(s => s.SubscriptionId)
+                        .Select(s => new { s.SubscriptionId, s.RequestId, s.ResidentId, s.ProviderId, s.ServiceId, s.ProductDetails, s.Schedule, s.VisitTime, s.VisitEndTime, s.DailyRate, s.BillingCycle, s.StartDate, s.Status, s.CreatedAt })
                         .ToList()
                 })
                 .FirstOrDefaultAsync();
@@ -133,13 +154,20 @@ namespace fyp2.Controllers
             }
 
             return Ok(user);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
 
         // User ka naam, gender, contact aur profile image update karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: PUT /api/user/{id}
-        [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, string userName, string? gender = null, string? contactNo = null, string? userImage = null)
+        {
+        try
         {
             var rows = await UpdateUser(id, userName, null, null, gender, contactNo, userImage);
             if (rows == 0)
@@ -147,7 +175,13 @@ namespace fyp2.Controllers
                 return NotFound(new { message = $"User with ID {id} not found" });
             }
             return Ok(new { message = "User updated successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
 
         // Profile aur optional password update karta hai. Diye gaye data par address aur provider settings bhi save karta hai.
         // Frontend: Shared Edit Profile.
@@ -173,6 +207,8 @@ namespace fyp2.Controllers
             [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ProfileCredentials? credentials = null,
             [FromServices] AddressController? addressController = null,
             [FromServices] ServiceProviderController? providerController = null)
+        {
+        try
         {
             if (credentials?.NewPassword is { } newPassword)
             {
@@ -258,13 +294,20 @@ namespace fyp2.Controllers
                 user = userObj,
                 address = addressObj
             });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
 
         // User ID se account delete karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: DELETE /api/user/{id}
-        [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
+        {
+        try
         {
             var rows = await _context.Users.Where(u => u.UserId == id).ExecuteDeleteAsync();
             if (rows == 0)
@@ -272,18 +315,31 @@ namespace fyp2.Controllers
                 return NotFound(new { message = $"User with ID {id} not found" });
             }
             return Ok(new { message = "User deleted successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
 
         // User ke proximity-alert radius ko meters mein save karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: PUT /api/user/{id}/radius
-        [HttpPut("{id}/radius")]
         public async Task<IActionResult> UpdateRadius(int id, int meters)
+        {
+        try
         {
             await _context.Users.Where(u => u.UserId == id)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.AlertRadiusMeters, meters));
             return Ok(new { message = "Alert radius updated successfully", radiusMeters = meters });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
 
         // Naya user account database mein save karta hai.
         // Endpoint: Backend helper.

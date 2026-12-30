@@ -17,12 +17,12 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         internal async Task ProcessAttendanceTimeouts(int? targetSubscriptionId = null)
         {
-            DateTime today = _clock.Today;
-            TimeSpan nowTime = _clock.Now.TimeOfDay;
+            DateTime today = _context.Clock.Today;
+            TimeSpan nowTime = _context.Clock.Now.TimeOfDay;
 
             // 1. Resident / Neighbour Confirmation Timeout (5 Minutes = 300 Seconds)
             // Also settles any past-day ARRIVED/COMPLETED rows that were never confirmed before midnight.
-            DateTime confirmationCutoff = _clock.Now.AddMinutes(-5);
+            DateTime confirmationCutoff = _context.Clock.Now.AddMinutes(-5);
             var timedOut =
                 from attendance in _context.AttendanceRecords
                 join subscription in _context.Subscriptions on attendance.SubscriptionId equals subscription.SubscriptionId
@@ -45,7 +45,7 @@ namespace fyp2.Controllers
                 .SetProperty(row => row.Attendance.Notes, row => row.HasAlternate
                     ? "Neighbour absent (no confirmation within 5 minutes)"
                     : "Resident absent (no confirmation within 5 minutes)")
-                .SetProperty(row => row.Attendance.UpdatedAt, _clock.Now));
+                .SetProperty(row => row.Attendance.UpdatedAt, _context.Clock.Now));
 
             // 2. Provider Absence, Past-Day Backfill & Late Status Processing
             // Business Rule:

@@ -79,11 +79,11 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetTodayJobsForProvider(int providerId, DateTime? date = null)
         {
-            if (date == null || date.Value.Date <= _clock.Today)
+            if (date == null || date.Value.Date <= _context.Clock.Today)
             {
                 await ProcessAttendanceTimeouts();
             }
-            DateTime today = date?.Date ?? _clock.Today;
+            DateTime today = date?.Date ?? _context.Clock.Today;
 
             // Step 1: Get active subscriptions for this provider scheduled for today (respecting start date)
             var subs = ((IEnumerable<dynamic>)await _context.Subscriptions
@@ -304,11 +304,11 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<IEnumerable<dynamic>> GetJobsForResident(int residentId, DateTime? date = null)
         {
-            if (date == null || date.Value.Date <= _clock.Today)
+            if (date == null || date.Value.Date <= _context.Clock.Today)
             {
                 await ProcessAttendanceTimeouts();
             }
-            DateTime targetDate = date?.Date ?? _clock.Today;
+            DateTime targetDate = date?.Date ?? _context.Clock.Today;
             var result = new List<dynamic>();
 
             // Step 1: Get active subscriptions for this resident scheduled for target date (respecting start date)

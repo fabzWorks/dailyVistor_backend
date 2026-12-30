@@ -23,6 +23,7 @@ namespace fyp2.Controllers
                 .Select(row => new
                 {
                     status = row.Status,
+                    request_id = row.RequestId,
                     schedule = row.Schedule,
                     start_date = row.StartDate,
                     visit_time = row.VisitTime,
@@ -58,7 +59,7 @@ namespace fyp2.Controllers
                     ? TimeSpan.FromHours(12)
                     : TimeSpan.FromDays(1);
             }
-            bool isLate = visitDate.Date == _clock.Today && _clock.Now.TimeOfDay > lateThreshold;
+            bool isLate = visitDate.Date == _context.Clock.Today && _context.Clock.Now.TimeOfDay > lateThreshold;
 
             string effectiveVisitStatus = visitStatus;
             string? effectiveNotes = notes;
@@ -108,7 +109,7 @@ namespace fyp2.Controllers
                     .SetProperty(a => a.Status, finalStatus)
                     .SetProperty(a => a.Notes, a => effectiveNotes ?? a.Notes)
                     .SetProperty(a => a.MarkedBy, finalMarkedBy)
-                    .SetProperty(a => a.MarkedAt, _clock.Now)
+                    .SetProperty(a => a.MarkedAt, _context.Clock.Now)
                     .SetProperty(a => a.RequestedQuantity, a => completed ? null : a.RequestedQuantity)
                     .SetProperty(a => a.RequestedIsSkipped, a => completed ? null : a.RequestedIsSkipped)
                     .SetProperty(a => a.RequestedNotes, a => completed ? null : a.RequestedNotes)
@@ -118,6 +119,7 @@ namespace fyp2.Controllers
             int updated = await UpdateVisit();
             if (updated > 0)
             {
+                await SyncOneTimeOrderVisit((object?)subInfo.request_id, effectiveVisitStatus);
                 return updated;
             }
             bool inserted = await TryInsertAttendance(new Attendance
@@ -125,7 +127,25 @@ namespace fyp2.Controllers
                 SubscriptionId = subscriptionId, AttendanceDate = visitDate.Date, Status = finalStatus,
                 VisitStatus = effectiveVisitStatus, Notes = effectiveNotes, MarkedBy = finalMarkedBy
             });
-            return inserted ? 1 : await UpdateVisit();
+            if (inserted)
+            {
+                await SyncOneTimeOrderVisit((object?)subInfo.request_id, effectiveVisitStatus);
+                return 1;
+            }
+            int finalUpdated = await UpdateVisit();
+            if (finalUpdated > 0) await SyncOneTimeOrderVisit((object?)subInfo.request_id, effectiveVisitStatus);
+            return finalUpdated;
+        }
+
+        private async Task SyncOneTimeOrderVisit(object? requestIdValue, string visitStatus)
+        {
+            if (requestIdValue == null || !int.TryParse(requestIdValue.ToString(), out int requestId) || requestId <= 0) return;
+            if (!string.Equals(visitStatus, "ARRIVED", StringComparison.OrdinalIgnoreCase)) return;
+            await _context.ServiceRequests
+                .Where(row => row.RequestId == requestId && row.RequestType == "ONE_TIME" && row.Status == "ACCEPTED")
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(row => row.Status, "DELIVERED")
+                    .SetProperty(row => row.DeliveredAt, _context.Clock.Now));
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Persists visit_status = 'NAVIGATING' (On the Way) in MySQL
@@ -138,7 +158,7 @@ namespace fyp2.Controllers
             string tripNote = reason == null
                 ? "Provider started delivery trip"
                 : $"Provider started late delivery trip. Reason: {reason}";
-            int rows = await MarkVisitAttendance(subscriptionId, _clock.Today, "NAVIGATING", "PENDING", tripNote, "PROVIDER");
+            int rows = await MarkVisitAttendance(subscriptionId, _context.Clock.Today, "NAVIGATING", "PENDING", tripNote, "PROVIDER");
             if (rows <= 0)
             {
                 return null;
@@ -193,13 +213,40 @@ namespace fyp2.Controllers
             int targetUserId = info.AltUserId != null && (int)info.AltUserId > 0 ? (int)info.AltUserId : (int)info.resident_id;
             string provName = (string)(info.ProviderName ?? "Provider");
             string srvName = (string)(info.ServiceName ?? "Service");
+            const string title = "Visitor is almost here 📍";
+
+            // One reminder per active trip. The trip's attendance timestamp gives
+            // a new reminder window when the same subscription starts another trip.
+            var tripStartedAt = await _context.AttendanceRecords
+                .AsNoTracking()
+                .Where(row => row.SubscriptionId == subscriptionId
+                    && row.AttendanceDate == _context.Clock.Today
+                    && (row.VisitStatus == "NAVIGATING" || row.VisitStatus == "ON_THE_WAY"))
+                .Select(row => row.MarkedAt)
+                .FirstOrDefaultAsync();
+            if (tripStartedAt == null)
+            {
+                return new { notified = false, targetUserId };
+            }
+
+            bool reminderAlreadySent = await _context.Notifications
+                .AsNoTracking()
+                .AnyAsync(notification => notification.UserId == targetUserId
+                    && notification.Title == title
+                    && notification.Message.StartsWith($"{provName} ({srvName}) is about ")
+                    && notification.CreatedAt >= tripStartedAt);
+            if (reminderAlreadySent)
+            {
+                return new { notified = false, targetUserId };
+            }
+
             string msg = $"{provName} ({srvName}) is about {Math.Max(1, etaMinutes)} min away ({Math.Max(10, distanceMeters)}m). You can leave an instruction now.";
 
             {
                 var model = new Notification
                 {
                     UserId = targetUserId,
-                    Title = "Visitor is almost here 📍",
+                    Title = title,
                     Message = msg,
                     Type = "ARRIVAL",
                     IsRead = false,
@@ -215,7 +262,7 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<dynamic?> GetVisitRecipient(int subscriptionId)
         {
-            var today = _clock.Today;
+            var today = _context.Clock.Today;
             return await (
                 from subscription in _context.Subscriptions
                 join provider in _context.ServiceProviders on subscription.ProviderId equals provider.ProviderId
@@ -225,7 +272,14 @@ namespace fyp2.Controllers
                 select new
                 {
                     resident_id = subscription.ResidentId,
-                    ProviderName = user.UserName,
+                    ProviderName = _context.OutOfStationPeriods
+                        .Where(period => period.UserRole == "PROVIDER" && period.Action == "ALTERNATE"
+                            && period.Status == "ACTIVE"
+                            && (period.SubscriptionId == null || period.SubscriptionId == subscription.SubscriptionId)
+                            && today >= period.StartDate && today <= period.EndDate)
+                        .Select(period => _context.Users.Where(coveringUser => coveringUser.UserId == period.AlternateUserId)
+                            .Select(coveringUser => coveringUser.UserName).FirstOrDefault())
+                        .FirstOrDefault() ?? user.UserName,
                     ServiceName = service.Service,
                     AltUserId = _context.OutOfStationPeriods
                         .Where(o => o.UserId == subscription.ResidentId && o.UserRole == "RESIDENT"

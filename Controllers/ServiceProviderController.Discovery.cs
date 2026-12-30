@@ -224,7 +224,7 @@ namespace fyp2.Controllers
                 }
 
                 // 🚫 Filter 4: Exclude if provider is on OutOfStation leave on requested start date or any selected delivery day
-                DateTime checkDate = _clock.Today;
+                DateTime checkDate = _context.Clock.Today;
                 if (!string.IsNullOrWhiteSpace(startDate) && DateTime.TryParse(startDate, out var parsedDate))
                 {
                     checkDate = parsedDate.Date;

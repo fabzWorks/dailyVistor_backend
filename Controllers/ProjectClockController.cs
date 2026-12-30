@@ -7,15 +7,16 @@ using Microsoft.AspNetCore.Mvc;
 namespace fyp2.Controllers;
 
 [ApiController]
+[Route("api/[controller]")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class ProjectClockController : ControllerBase
 {
-    private readonly ProjectClock _clock;
+    private readonly AppDbContext _context;
 
     // Project clock set karta hai.
-    public ProjectClockController(ProjectClock clock)
+    public ProjectClockController(AppDbContext context)
     {
-        _clock = clock;
+        _context = context;
     }
 
     // SEARCH ID: PROJECT_CLOCK
@@ -24,9 +25,18 @@ public sealed class ProjectClockController : ControllerBase
     // Base URL: http://127.0.0.1:5298
     // Endpoint: GET /api/project-clock
     [HttpGet("/api/project-clock")]
-    public IActionResult GetClock()
+    public async Task<IActionResult> GetClock()
     {
+        try
+        {
+            await Task.CompletedTask;
         return Ok(ReadClock());
+
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
     }
     // SEARCH ID: PROJECT_CLOCK
 
@@ -37,8 +47,11 @@ public sealed class ProjectClockController : ControllerBase
     // Base URL: http://127.0.0.1:5298
     // Endpoint: PUT /project-clock/settings
     [HttpPut("/project-clock/settings")]
-    public IActionResult SetClock(ClockInput input)
+    public async Task<IActionResult> SetClock(ClockInput input)
     {
+        try
+        {
+            await Task.CompletedTask;
         var address = HttpContext.Connection.RemoteIpAddress;
         if (address is null || !IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address)
             || !IsLocalHost(Request.Host.Host)
@@ -61,8 +74,14 @@ public sealed class ProjectClockController : ControllerBase
             localTime = parsed;
         }
 
-        _clock.Set(localTime);
+        _context.ProjectClock.Set(localTime);
         return Ok(ReadClock());
+
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
     }
     // SEARCH ID: PROJECT_CLOCK
 
@@ -81,7 +100,7 @@ public sealed class ProjectClockController : ControllerBase
     // Endpoint: Backend helper.
     private object ReadClock()
     {
-        var reading = _clock.Read();
+        var reading = _context.ProjectClock.Read();
         return new { localTime = reading.LocalTime, timeZone = ProjectClock.TimeZone, revision = reading.Revision };
     }
     // SEARCH ID: BACKEND_PROJECT_CLOCK_CONTROLLER_PROJECT_CLOCK_CONTROLLER_READ_CLOCK

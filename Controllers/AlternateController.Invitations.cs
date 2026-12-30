@@ -29,7 +29,17 @@ public partial class AlternateController
                     .Where(a => a.UserId == invitation.RequesterId)
                     .OrderByDescending(a => a.AddressId)
                     .Select(a => a.AddressLine ?? a.Area)
-                    .FirstOrDefault() ?? ""
+                    .FirstOrDefault() ?? "",
+                RequesterLatitude = _context.Addresses
+                    .Where(a => a.UserId == invitation.RequesterId)
+                    .OrderByDescending(a => a.AddressId)
+                    .Select(a => (decimal?)a.Latitude)
+                    .FirstOrDefault(),
+                RequesterLongitude = _context.Addresses
+                    .Where(a => a.UserId == invitation.RequesterId)
+                    .OrderByDescending(a => a.AddressId)
+                    .Select(a => (decimal?)a.Longitude)
+                    .FirstOrDefault()
             };
 
         return await invitations.ToListAsync();

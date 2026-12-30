@@ -3,9 +3,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace fyp2.Data;
 
-public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ClockReading clock) : DbContext(options)
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ClockReading clock, ProjectClock projectClock) : DbContext(options)
 {
     internal ClockReading Clock { get; } = clock;
+    internal ProjectClock ProjectClock { get; } = projectClock;
 
     public DbSet<ServiceItem> Services => Set<ServiceItem>();
     public DbSet<Address> Addresses => Set<Address>();

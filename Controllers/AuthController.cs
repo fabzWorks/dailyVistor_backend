@@ -2,6 +2,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using fyp2.Data;
+using fyp2.Models;
 using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
 
@@ -12,22 +13,12 @@ namespace fyp2.Controllers
     [Route("api/[controller]")]
     public class AuthController : ControllerBase
     {
-        private readonly UserController _userController;
-        private readonly AddressController _addressController;
-        private readonly ServiceProviderController _providerController;
         private readonly AppDbContext _context;
 
         // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_AUTH_CONTROLLER
         // Controller ko uski database aur service dependencies deta hai.
-        public AuthController(
-            UserController userController,
-            AddressController addressController,
-            ServiceProviderController providerController,
-            AppDbContext context)
+        public AuthController(AppDbContext context)
         {
-            _userController = userController;
-            _addressController = addressController;
-            _providerController = providerController;
             _context = context;
         }
         // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_AUTH_CONTROLLER
@@ -44,10 +35,10 @@ namespace fyp2.Controllers
         // Endpoint: POST /api/residents/signup
         // Endpoint: POST /api/visitors/signup
         [HttpPost("register")]
-        [HttpPost("/api/residents/signup")]
-        [HttpPost("/api/visitors/signup")]
         // Signup ke JSON se form values leta hai aur role ke hisaab se account setup karta hai.
         public async Task<IActionResult> Register([FromBody] JsonElement body)
+        {
+        try
         {
             // 1. Read input values safely
             string userName = GetString(body, "userName", "name", "fullName");
@@ -83,7 +74,19 @@ namespace fyp2.Controllers
             // 3. Save user to database
             // SEARCH ID: AUTH_SIGNUP_USER_INSERT
             // RELATED SEARCH ID: AUTH_SIGNUP
-            int userId = await _userController.CreateUser(userName, userEmail, userPassword, role, gender, contactNo, userImage);
+            var user = new UserProfile
+            {
+                UserName = userName,
+                UserEmail = userEmail,
+                UserPassword = userPassword,
+                Role = role,
+                Gender = gender,
+                ContactNo = contactNo,
+                UserImage = userImage
+            };
+            _context.Users.Add(user);
+            await _context.SaveChangesAsync();
+            int userId = user.UserId;
             // SEARCH ID: AUTH_SIGNUP_USER_INSERT
             // RELATED SEARCH ID: AUTH_SIGNUP
 
@@ -97,7 +100,19 @@ namespace fyp2.Controllers
                 string city = GetString(body, "city");
                 string area = GetString(body, "area");
                 string addressLine = GetString(body, "addressLine", "address");
-                await _addressController.InsertAddress(userId, lat, lon, country, province, city, area, "Home", addressLine);
+                var address = new Address
+                {
+                    UserId = userId,
+                    Latitude = lat,
+                    Longitude = lon,
+                    Country = country,
+                    Province = province,
+                    City = city,
+                    Area = area,
+                    LocationType = "Home",
+                    AddressLine = addressLine
+                };
+                _context.Addresses.Add(address);
             }
 
             // 5. If provider role, create initial ServiceProvider profile
@@ -113,8 +128,16 @@ namespace fyp2.Controllers
                 {
                     radius = radProp.GetInt32();
                 }
-                await _providerController.InsertServiceProvider(userId, radius, serviceId);
+                _context.ServiceProviders.Add(new ServiceProviderProfile
+                {
+                    UserId = userId,
+                    ServiceId = serviceId,
+                    ServiceRadiusKm = radius,
+                    Rating = 5.0m
+                });
             }
+
+            await _context.SaveChangesAsync();
 
             // 6. Return response
             return Ok(new
@@ -126,7 +149,13 @@ namespace fyp2.Controllers
                 email = userEmail,
                 role
             });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: AUTH_SIGNUP
 
         // 📥 INPUT: JSON body with email and password
@@ -138,10 +167,10 @@ namespace fyp2.Controllers
         // Endpoint: POST /api/residents/login
         // Endpoint: POST /api/visitors/login
         [HttpPost("login")]
-        [HttpPost("/api/residents/login")]
-        [HttpPost("/api/visitors/login")]
         // Email aur password verify karke session ke liye user ki fields aur role return karta hai.
         public async Task<IActionResult> Login([FromBody] JsonElement body)
+        {
+        try
         {
             string email = GetString(body, "email", "userEmail");
             string password = GetString(body, "password", "userPassword");
@@ -198,7 +227,13 @@ namespace fyp2.Controllers
                     alertRadiusMeters
                 }
             });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: AUTH_LOGIN
 
         // 🛠️ HELPER FUNCTION: Read string parameter safely from JSON

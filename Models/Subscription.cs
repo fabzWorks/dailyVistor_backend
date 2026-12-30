@@ -31,6 +31,9 @@ public sealed class Subscription
     [Column("schedule")]
     public string Schedule { get; set; } = "Daily";
 
+    [Column("billing_cycle")]
+    public string BillingCycle { get; set; } = "MONTHLY";
+
     [Column("visit_time")]
     public string VisitTime { get; set; } = "07:00 AM";
 

@@ -21,17 +21,11 @@ namespace fyp2.Controllers
     {
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER
         private readonly AppDbContext _context;
-        private readonly AttendanceController _attController;
-        private readonly PaymentController _payController;
-        private readonly NotificationController _notifController;
 
         // Controller ko uski database aur service dependencies deta hai.
-        public SubscriptionController(AppDbContext context, AttendanceController attController, PaymentController payController, NotificationController notifController)
+        public SubscriptionController(AppDbContext context)
         {
             _context = context;
-            _attController = attController;
-            _payController = payController;
-            _notifController = notifController;
         }
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER
 
@@ -43,6 +37,8 @@ namespace fyp2.Controllers
         // Endpoint: GET /api/subscriptions/{id}
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
+        {
+        try
         {
             var subscription = await _context.Subscriptions
                 .AsNoTracking()
@@ -79,11 +75,18 @@ namespace fyp2.Controllers
                 VisitTime = subscription.VisitTime ?? "07:00 AM",
                 VisitEndTime = subscription.VisitEndTime ?? "08:00 AM",
                 subscription.DailyRate,
+                subscription.BillingCycle,
                 StartDate = subscription.StartDate.ToString("yyyy-MM-dd"),
                 subscription.Status,
                 subscription.CreatedAt
             });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: SUBSCRIPTION_LIST
 
         // SEARCH ID: SUBSCRIPTION_LIST
@@ -95,9 +98,17 @@ namespace fyp2.Controllers
         [HttpGet("resident/{residentId}")]
         public async Task<IActionResult> GetByResident(int residentId)
         {
+        try
+        {
             var subs = await GetByResidentSubscription(residentId);
             return Ok(subs);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: SUBSCRIPTION_LIST
 
         // SEARCH ID: SUBSCRIPTION_LIST
@@ -109,9 +120,17 @@ namespace fyp2.Controllers
         [HttpGet("provider/{providerId}")]
         public async Task<IActionResult> GetByProvider(int providerId)
         {
+        try
+        {
             var subs = await GetByProviderSubscription(providerId);
             return Ok(subs);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: SUBSCRIPTION_LIST
 
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_CREATE
@@ -119,8 +138,9 @@ namespace fyp2.Controllers
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/subscription
         // Endpoint: POST /api/subscriptions
-        [HttpPost]
         public async Task<IActionResult> Create([FromBody] JsonElement body)
+        {
+        try
         {
             // 1. Read input values safely
             int residentId = ReadInt(body, "residentId", 1);
@@ -131,17 +151,28 @@ namespace fyp2.Controllers
             string visitTime = ReadString(body, "visitTime", "07:00 AM");
             string visitEndTime = ReadString(body, "visitEndTime", "08:00 AM");
             decimal dailyRate = ReadDecimal(body, "dailyRate", 200.00m);
+            string billingCycle = ReadString(body, "billingCycle", "MONTHLY").Trim().ToUpperInvariant();
+            if (billingCycle is not ("MONTHLY" or "WEEKLY" or "DAILY"))
+            {
+                return BadRequest(new { message = "Billing cycle must be MONTHLY, WEEKLY, or DAILY." });
+            }
             int? requestId = ReadNullableInt(body, "requestId");
 
             // 2. Save new subscription to database
             int subId = await InsertSubscription(
                 requestId, residentId, providerId, serviceId,
-                productDetails, schedule, visitTime, visitEndTime, dailyRate
+                productDetails, schedule, visitTime, visitEndTime, dailyRate, billingCycle
             );
 
             // 3. Return response
             return Ok(new { message = "Subscription activated successfully!", subscriptionId = subId });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_CREATE
 
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_UPDATE_STATUS
@@ -149,27 +180,34 @@ namespace fyp2.Controllers
         // Base URL: http://127.0.0.1:5298
         // Endpoint: PUT /api/subscription/{id}/status
         // Endpoint: PUT /api/subscriptions/{id}/status
-        [HttpPut("{id}/status")]
         public async Task<IActionResult> UpdateStatus(int id, string status = "ACTIVE")
+        {
+        try
         {
             // If cancelling via status endpoint, verify unpaid dues first
             if (status.Equals("CANCELLED", StringComparison.OrdinalIgnoreCase))
             {
-                var unpaid = await _payController.GetUnpaidSummaryPayment(id);
-                if (unpaid != null && unpaid.UnpaidAmount > 0)
+                var unpaid = await GetUnpaidSummary(id);
+                if (unpaid.HasValue && unpaid.Value.UnpaidAmount > 0)
                 {
                     return BadRequest(new
                     {
-                        message = $"Cannot cancel subscription. Outstanding balance of Rs. {unpaid.UnpaidAmount} must be cleared first.",
-                        unpaidAmount = unpaid.UnpaidAmount,
-                        unpaidDays = unpaid.UnpaidDays
+                        message = $"Cannot cancel subscription. Outstanding balance of Rs. {unpaid.Value.UnpaidAmount} must be cleared first.",
+                        unpaidAmount = unpaid.Value.UnpaidAmount,
+                        unpaidDays = unpaid.Value.UnpaidDays
                     });
                 }
             }
 
             await UpdateStatusSubscription(id, status);
             return Ok(new { message = $"Subscription status updated to {status}" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_UPDATE_STATUS
 
         // SEARCH ID: SUBSCRIPTION_CANCEL
@@ -181,14 +219,16 @@ namespace fyp2.Controllers
         [HttpPost("{id}/cancel")]
         public async Task<IActionResult> Cancel(int id)
         {
-            var unpaid = await _payController.GetUnpaidSummaryPayment(id);
-            if (unpaid != null && unpaid.UnpaidAmount > 0)
+        try
+        {
+            var unpaid = await GetUnpaidSummary(id);
+            if (unpaid.HasValue && unpaid.Value.UnpaidAmount > 0)
             {
                 return BadRequest(new
                 {
-                    message = $"Cannot cancel subscription. Outstanding balance of Rs. {unpaid.UnpaidAmount} must be cleared first.",
-                    unpaidAmount = unpaid.UnpaidAmount,
-                    unpaidDays = unpaid.UnpaidDays
+                    message = $"Cannot cancel subscription. Outstanding balance of Rs. {unpaid.Value.UnpaidAmount} must be cleared first.",
+                    unpaidAmount = unpaid.Value.UnpaidAmount,
+                    unpaidDays = unpaid.Value.UnpaidDays
                 });
             }
 
@@ -214,15 +254,35 @@ namespace fyp2.Controllers
                 return NotFound(new { message = "Subscription not found." });
             }
 
-            await _notifController.InsertNotification(subscription.ResidentId, "Subscription Cancelled", $"Your subscription for {serviceName} has been cancelled. All dues were settled.", "VISIT");
+            _context.Notifications.Add(new Notification
+            {
+                UserId = subscription.ResidentId,
+                Title = "Subscription Cancelled",
+                Message = $"Your subscription for {serviceName} has been cancelled. All dues were settled.",
+                Type = "VISIT"
+            });
 
             if (providerUserId.HasValue && providerUserId.Value > 0)
             {
-                await _notifController.InsertNotification(providerUserId.Value, "Subscription Cancelled", $"The subscription for {serviceName} with resident {residentName} has been cancelled.", "VISIT");
+                _context.Notifications.Add(new Notification
+                {
+                    UserId = providerUserId.Value,
+                    Title = "Subscription Cancelled",
+                    Message = $"The subscription for {serviceName} with resident {residentName} has been cancelled.",
+                    Type = "VISIT"
+                });
             }
 
+            await _context.SaveChangesAsync();
+
             return Ok(new { message = "Subscription cancelled successfully. All cards will be removed." });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: SUBSCRIPTION_CANCEL
 
         // SEARCH ID: SUBSCRIPTION_PLAN_EDIT
@@ -230,8 +290,9 @@ namespace fyp2.Controllers
         // Base URL: http://127.0.0.1:5298
         // Endpoint: PUT /api/subscription/{id}/plan
         // Endpoint: PUT /api/subscriptions/{id}/plan
-        [HttpPut("{id}/plan")]
         public async Task<IActionResult> UpdatePlan(int id, [FromBody] JsonElement body)
+        {
+        try
         {
             decimal dailyRate = ReadDecimal(body, "dailyRate", 0m);
             string productDetails = ReadString(body, "productDetails", "");
@@ -241,7 +302,13 @@ namespace fyp2.Controllers
 
             await UpdatePlanSubscription(id, dailyRate, productDetails, schedule, visitTime, visitEndTime);
             return Ok(new { message = "Subscription plan updated successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: SUBSCRIPTION_PLAN_EDIT
 
         // SEARCH ID: SUBSCRIPTION_PLAN_EDIT
@@ -249,8 +316,9 @@ namespace fyp2.Controllers
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/subscription/{id}/plan/request
         // Endpoint: POST /api/subscriptions/{id}/plan/request
-        [HttpPost("{id}/plan/request")]
         public async Task<IActionResult> RequestPlanChange(int id, [FromBody] JsonElement body)
+        {
+        try
         {
             decimal dailyRate = ReadDecimal(body, "dailyRate", 0m);
             string productDetails = ReadString(body, "productDetails", "");
@@ -262,7 +330,13 @@ namespace fyp2.Controllers
             }
 
             return Ok(new { message = "Plan change request submitted to provider for confirmation." });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: SUBSCRIPTION_PLAN_EDIT
 
         // SEARCH ID: SUBSCRIPTION_PLAN_EDIT
@@ -270,8 +344,9 @@ namespace fyp2.Controllers
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/subscription/{id}/plan/respond
         // Endpoint: POST /api/subscriptions/{id}/plan/respond
-        [HttpPost("{id}/plan/respond")]
         public async Task<IActionResult> RespondToPlanChange(int id, [FromBody] JsonElement body)
+        {
+        try
         {
             string action = ReadString(body, "action", "APPROVE");
             decimal? counterDailyRate = ReadNullableDecimal(body, "counterDailyRate");
@@ -285,7 +360,13 @@ namespace fyp2.Controllers
             }
 
             return Ok(new { message = $"Plan change response '{action}' processed successfully." });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: SUBSCRIPTION_PLAN_EDIT
 
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_READ_INT
@@ -394,11 +475,34 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_READ_NULLABLE_STRING
 
+        private async Task<(decimal UnpaidAmount, int UnpaidDays)?> GetUnpaidSummary(int subscriptionId)
+        {
+            var subscription = await _context.Subscriptions
+                .Where(row => row.SubscriptionId == subscriptionId)
+                .Select(row => new { row.DailyRate, row.StartDate, row.LastPaymentDate })
+                .FirstOrDefaultAsync();
+            if (subscription == null) return null;
+
+            var billable = _context.AttendanceRecords.Where(row => row.SubscriptionId == subscriptionId
+                && row.Status == "PRESENT" && (row.IsSkipped == null || row.IsSkipped == false));
+            int unpaidDays = await billable.CountAsync(row => subscription.LastPaymentDate == null
+                || row.AttendanceDate > subscription.LastPaymentDate);
+            decimal totalPaid = await _context.Payments
+                .Where(row => row.SubscriptionId == subscriptionId && row.Status == "PAID"
+                    && (row.PaymentDate == null || row.PaymentDate >= subscription.StartDate))
+                .SumAsync(row => (decimal?)row.TotalAmount) ?? 0m;
+            int settledDays = await _context.AttendanceRecords.CountAsync(row => row.SubscriptionId == subscriptionId
+                && row.Status == "PRESENT" && (row.IsSkipped == null || row.IsSkipped == false)
+                && subscription.LastPaymentDate != null && row.AttendanceDate <= subscription.LastPaymentDate);
+            decimal credit = Math.Max(0m, totalPaid - settledDays * subscription.DailyRate);
+            decimal unpaidAmount = Math.Max(0m, unpaidDays * subscription.DailyRate - credit);
+            return (unpaidAmount, unpaidDays);
+        }
+
         // Resident ki subscriptions aur related delivery details parhta hai.
         // Endpoint: Backend helper.
         private async Task<List<object>> GetByResidentSubscription(int residentId)
         {
-            await _attController.ProcessAttendanceTimeouts();
             var resultList = new List<object>();
 
             // STEP 1: Query resident's own active subscriptions
@@ -457,6 +561,7 @@ namespace fyp2.Controllers
                     VisitTime = sub.VisitTime ?? "07:00 AM",
                     VisitEndTime = sub.VisitEndTime ?? "08:00 AM",
                     DailyRate = sub.DailyRate,
+                    BillingCycle = sub.BillingCycle,
                     StartDate = sub.StartDate.ToString("yyyy-MM-dd"),
                     Status = sub.Status,
                     CreatedAt = sub.CreatedAt,
@@ -548,6 +653,7 @@ namespace fyp2.Controllers
                         VisitTime = nSub.VisitTime ?? "07:00 AM",
                         VisitEndTime = nSub.VisitEndTime ?? "08:00 AM",
                         DailyRate = nSub.DailyRate,
+                        BillingCycle = nSub.BillingCycle,
                         StartDate = nSub.StartDate.ToString("yyyy-MM-dd"),
                         Status = nSub.Status,
                         CreatedAt = nSub.CreatedAt,

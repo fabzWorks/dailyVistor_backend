@@ -31,9 +31,17 @@ namespace fyp2.Controllers
         [HttpGet("user/{userId}")]
         public async Task<IActionResult> GetByUser(int userId)
         {
+        try
+        {
             var list = await GetByUserAlternate(userId);
             return Ok(list);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ALTERNATE_LIST
         // Alternate contact create ya update karta hai.
         // Frontend: Resident / Visitor Dashboard.
@@ -49,9 +57,17 @@ namespace fyp2.Controllers
             string? locationNote = null,
             string alternateType = "NEIGHBOUR")
         {
+        try
+        {
             int altId = await InsertAlternate(userId, userRole, name, phone, address, locationNote, alternateType);
             return Ok(new { message = "Alternate added successfully!", alternateId = altId });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ALTERNATE_LIST
         // User ka saved alternate remove karta hai.
         // Frontend: Resident / Visitor Dashboard.
@@ -60,36 +76,52 @@ namespace fyp2.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id, int userId)
         {
+        try
+        {
             await _context.Alternates
                 .Where(alternate => alternate.AlternateId == id && alternate.UserId == userId)
                 .ExecuteDeleteAsync();
             return Ok(new { message = "Alternate removed successfully!" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ALTERNATE_LIST
 
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_UPDATE_STATUS
         // Saved alternate ka status badalta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: PUT /api/alternate/{id}/status
-        [HttpPut("{id}/status")]
         public async Task<IActionResult> UpdateStatus(int id, string status = "ACTIVE")
+        {
+        try
         {
             await _context.Alternates
                 .Where(alternate => alternate.AlternateId == id)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(alternate => alternate.Status, status));
             return Ok(new { message = "Alternate status updated", status });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_UPDATE_STATUS
 
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_ACCEPT_REQUEST
         // Naam par based neighbour request accept karta hai aur connection save karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/alternate/accept-request
-        [HttpPost("accept-request")]
         public async Task<IActionResult> AcceptRequest(
             [FromQuery] int userId,
             [FromQuery] string requesterName,
             [FromQuery] int notificationId = 0)
+        {
+        try
         {
             var (success, message, neighbour) = await AcceptNeighbourRequest(userId, requesterName, notificationId);
             if (!success)
@@ -97,22 +129,35 @@ namespace fyp2.Controllers
                 return BadRequest(new { message });
             }
             return Ok(new { message, neighbour });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_ACCEPT_REQUEST
 
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_REJECT_REQUEST
         // Naam par based neighbour request reject karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/alternate/reject-request
-        [HttpPost("reject-request")]
         public async Task<IActionResult> RejectRequest(
             [FromQuery] int userId,
             [FromQuery] string requesterName,
             [FromQuery] int notificationId = 0)
         {
+        try
+        {
             await RejectNeighbourRequest(userId, requesterName, notificationId);
             return Ok(new { message = "Request rejected" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ALTERNATE_CONTROLLER_ALTERNATE_CONTROLLER_REJECT_REQUEST
 
         // SEARCH ID: ALTERNATE_SEARCH
@@ -123,9 +168,17 @@ namespace fyp2.Controllers
         [HttpGet("nearby")]
         public async Task<IActionResult> GetNearbyCandidates([FromQuery] int userId, [FromQuery] string role = "RESIDENT", [FromQuery] int radiusMeters = 5000)
         {
+        try
+        {
             var candidates = await GetNearbyCandidatesAlternate(userId, role, Math.Max(50, radiusMeters));
             return Ok(candidates);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ALTERNATE_SEARCH
 
         // SEARCH ID: ALTERNATE_INVITE
@@ -136,8 +189,16 @@ namespace fyp2.Controllers
         [HttpGet("invitations/user/{userId:int}")]
         public async Task<IActionResult> GetInvitations(int userId)
         {
+        try
+        {
             return Ok(await GetInvitationsAlternate(userId));
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ALTERNATE_INVITE
         // Do accounts ke darmiyan connection invitation bhejta hai.
         // Frontend: Resident / Visitor Dashboard.
@@ -146,6 +207,8 @@ namespace fyp2.Controllers
         [HttpPost("invitations")]
         // Requester aur invitee ki IDs se nearby account ko invitation bhejta hai.
         public async Task<IActionResult> SendInvitation(InvitationRequest request)
+        {
+        try
         {
             if (request.RequesterId <= 0 || request.InviteeId <= 0 || request.RequesterId == request.InviteeId)
             {
@@ -160,9 +223,15 @@ namespace fyp2.Controllers
             }
             catch (InvalidOperationException ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ALTERNATE_INVITE
 
         // SEARCH ID: ALTERNATE_INVITE_REPLY
@@ -172,6 +241,8 @@ namespace fyp2.Controllers
         // Endpoint: PUT /api/alternate/invitations/{id:int}
         [HttpPut("invitations/{id:int}")]
         public async Task<IActionResult> RespondToInvitation(int id, InvitationResponse response)
+        {
+        try
         {
             if (response.Status is not ("ACCEPTED" or "REJECTED" or "CANCELLED"))
             {
@@ -184,7 +255,13 @@ namespace fyp2.Controllers
             }
 
             return Ok(new { message = "Invitation updated." });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ALTERNATE_INVITE_REPLY
 
         // 📌 WHAT THIS FUNCTION DOES: Adds a new alternate (neighbour or colleague).
@@ -258,6 +335,13 @@ namespace fyp2.Controllers
             {
                 string role = ((string)(row.UserRole ?? "RESIDENT")).ToUpperInvariant();
                 string? serviceName = null;
+                int? linkedUserId = (int?)row.LinkedUserId;
+                var linkedAddress = linkedUserId.HasValue
+                    ? (dynamic?)await _context.Addresses.Where(a => a.UserId == linkedUserId.Value)
+                        .OrderByDescending(a => a.AddressId)
+                        .Select(a => new { address = a.AddressLine ?? a.Area, latitude = a.Latitude, longitude = a.Longitude })
+                        .FirstOrDefaultAsync()
+                    : null;
 
                 if (role == "PROVIDER")
                 {
@@ -278,12 +362,14 @@ namespace fyp2.Controllers
                     UserRole = (string)(row.UserRole ?? "RESIDENT"),
                     Name = (string)(row.Name ?? ""),
                     Phone = (string)(row.Phone ?? ""),
-                    Address = (string?)row.Address,
+                    Address = linkedAddress != null ? (string?)linkedAddress.address : (string?)row.Address,
+                    Latitude = linkedAddress != null ? (decimal?)linkedAddress.latitude : null,
+                    Longitude = linkedAddress != null ? (decimal?)linkedAddress.longitude : null,
                     LocationNote = (string?)row.LocationNote,
                     AlternateType = (string)(row.AlternateType ?? "NEIGHBOUR"),
                     Status = (string)(row.Status ?? "ACTIVE"),
                     ServiceName = serviceName,
-                    LinkedUserId = (int?)row.LinkedUserId,
+                    LinkedUserId = linkedUserId,
                     CreatedAt = row.CreatedAt
                 });
             }
@@ -588,6 +674,8 @@ namespace fyp2.Controllers
                     Area = (string)(r.area ?? r.city ?? "Nearby"),
                     Latitude = lat,
                     Longitude = lng,
+                    OriginLatitude = myLat,
+                    OriginLongitude = myLng,
                     DistanceMeters = (int)Math.Round(dist)
                 }));
             }

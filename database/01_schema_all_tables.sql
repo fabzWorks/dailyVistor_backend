@@ -129,6 +129,13 @@ CREATE TABLE IF NOT EXISTS `ServiceRequest` (
   `from_time` TIME NOT NULL,
   `to_time` TIME NOT NULL,
   `status` VARCHAR(50) DEFAULT 'PENDING', -- 'PENDING', 'ACCEPTED', 'REJECTED'
+  `request_type` VARCHAR(30) NOT NULL DEFAULT 'SUBSCRIPTION',
+  `billing_cycle` VARCHAR(20) NOT NULL DEFAULT 'MONTHLY',
+  `total_amount` DECIMAL(10,2) DEFAULT NULL,
+  `payment_status` VARCHAR(32) NOT NULL DEFAULT 'NONE',
+  `payment_method` VARCHAR(30) DEFAULT NULL,
+  `paid_at` DATETIME DEFAULT NULL,
+  `delivered_at` DATETIME DEFAULT NULL,
   `notes` VARCHAR(500) DEFAULT NULL,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`request_id`),
@@ -152,6 +159,7 @@ CREATE TABLE IF NOT EXISTS `Subscription` (
   `address_id` INT DEFAULT NULL,
   `start_date` DATE NOT NULL,
   `schedule` VARCHAR(100) NOT NULL DEFAULT 'Daily',
+  `billing_cycle` VARCHAR(20) NOT NULL DEFAULT 'MONTHLY',
   `visit_time` VARCHAR(20) NOT NULL DEFAULT '07:00 AM',
   `visit_end_time` VARCHAR(20) NOT NULL DEFAULT '08:00 AM',
   `daily_rate` DECIMAL(10, 2) NOT NULL DEFAULT 200.00,
@@ -269,7 +277,7 @@ CREATE TABLE IF NOT EXISTS `OutOfStation` (
 CREATE TABLE IF NOT EXISTS `Payment` (
   `payment_id` INT NOT NULL AUTO_INCREMENT,
   `subscription_id` INT NOT NULL,
-  `billing_month` VARCHAR(7) NOT NULL, -- e.g. '2026-11'
+  `billing_month` VARCHAR(20) NOT NULL, -- MONTHLY: yyyy-MM, WEEKLY: Wyyyy-MM-dd, DAILY: Dyyyy-MM-dd
   `present_days` INT NOT NULL DEFAULT 0,
   `daily_rate` DECIMAL(10, 2) NOT NULL DEFAULT 200.00,
   `total_amount` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,

@@ -12,16 +12,13 @@ namespace fyp2.Controllers
     public partial class AttendanceController : ControllerBase
     {
 
-        private readonly ClockReading _clock;
-
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER
         private readonly AppDbContext _context;
 
         // Controller ko uski database aur service dependencies deta hai.
-        public AttendanceController(AppDbContext context, ClockReading clock)
+        public AttendanceController(AppDbContext context)
         {
             _context = context;
-            _clock = clock;
         }
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER
 
@@ -33,9 +30,17 @@ namespace fyp2.Controllers
         [HttpGet("subscription/{subscriptionId}")]
         public async Task<IActionResult> GetBySubscription(int subscriptionId, int? year = null, int? month = null)
         {
+        try
+        {
             var records = await GetBySubscriptionAttendance(subscriptionId, year, month);
             return Ok(records);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PAYMENT_MONTHLY
 
         // SEARCH ID: SERVICE_DAY_CHANGE_LIST
@@ -46,8 +51,16 @@ namespace fyp2.Controllers
         [HttpGet("adjustment-requests/user/{userId}")]
         public async Task<IActionResult> GetAdjustmentRequests(int userId)
         {
+        try
+        {
             return Ok(await GetAdjustmentRequestsAttendance(userId));
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: SERVICE_DAY_CHANGE_LIST
 
         // SEARCH ID: ATTENDANCE_DELIVERY_LIST
@@ -58,9 +71,17 @@ namespace fyp2.Controllers
         [HttpGet("today/{providerId}")]
         public async Task<IActionResult> GetTodayJobs(int providerId, DateTime? date = null)
         {
+        try
+        {
             var jobs = await GetTodayJobsForProvider(providerId, date);
             return Ok(jobs);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ATTENDANCE_DELIVERY_LIST
         // Resident ki selected date ki scheduled visits aur delivery states deta hai.
         // Frontend: Resident / Visitor Dashboard, Resident Home Deliveries / Service Detail.
@@ -69,9 +90,17 @@ namespace fyp2.Controllers
         [HttpGet("resident/{residentId}")]
         public async Task<IActionResult> GetResidentSchedule(int residentId, DateTime? date = null)
         {
+        try
+        {
             var items = await GetJobsForResident(residentId, date);
             return Ok(items);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ATTENDANCE_DELIVERY_LIST
 
         // SEARCH ID: ATTENDANCE_MARK_VISIT
@@ -88,7 +117,9 @@ namespace fyp2.Controllers
             string? notes = null,
             string? markedBy = null)
         {
-            DateTime date = visitDate ?? _clock.Today;
+        try
+        {
+            DateTime date = visitDate ?? _context.Clock.Today;
             int result = await MarkVisitAttendance(subscriptionId, date, visitStatus, status, notes, markedBy);
             if (result == -2)
             {
@@ -103,26 +134,38 @@ namespace fyp2.Controllers
                 return BadRequest(new { message = "Subscription is not active or not found." });
             }
             return Ok(new { message = $"Visit updated to {visitStatus} successfully!" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ATTENDANCE_MARK_VISIT
 
         // SEARCH ID: ATTENDANCE_TIMEOUT
         // Attendance timeouts process karke records update karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/attendance/check-timeouts
-        [HttpPost("check-timeouts")]
         public async Task<IActionResult> CheckTimeouts([FromQuery] int? subscriptionId = null)
+        {
+        try
         {
             await ProcessAttendanceTimeouts(subscriptionId);
             return Ok(new { message = "Attendance timeouts checked and updated successfully!" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ATTENDANCE_TIMEOUT
 
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_ADJUST_DAY
         // Scheduled service ke ek din ka adjustment direct apply karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/attendance/adjust
-        [HttpPost("adjust")]
         public async Task<IActionResult> AdjustDay(
             int subscriptionId,
             DateTime date,
@@ -153,7 +196,7 @@ namespace fyp2.Controllers
             }
             catch (InvalidOperationException ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
         }
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_ADJUST_DAY
@@ -179,7 +222,7 @@ namespace fyp2.Controllers
             }
             catch (InvalidOperationException ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
         }
         // SEARCH ID: SERVICE_DAY_CHANGE_REQUEST
@@ -210,11 +253,11 @@ namespace fyp2.Controllers
             }
             catch (ArgumentException ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
             catch (InvalidOperationException ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
         }
         // SEARCH ID: SERVICE_DAY_CHANGE_RESPONSE
@@ -230,6 +273,8 @@ namespace fyp2.Controllers
             [FromQuery] DateTime date,
             [FromBody] System.Text.Json.JsonElement body)
         {
+        try
+        {
             string instructions = "";
             if (body.ValueKind == System.Text.Json.JsonValueKind.Object && body.TryGetProperty("instructions", out var instProp))
             {
@@ -242,43 +287,70 @@ namespace fyp2.Controllers
 
             int rows = await SaveInstructionsAttendance(subscriptionId, date, instructions);
             return Ok(new { message = "Instructions saved successfully!", instructions });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: DELIVERY_INSTRUCTIONS
 
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_GET_PROVIDER_WEEKDAY_TIMELINE
         // Provider ke liye weekday aur optional location par timeline banata hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/attendance/provider/{providerId}/weekday/{dayName}
-        [HttpGet("provider/{providerId}/weekday/{dayName}")]
         public async Task<IActionResult> GetProviderWeekdayTimeline(int providerId, string dayName, [FromQuery] double? lat = null, [FromQuery] double? lng = null)
+        {
+        try
         {
             var data = await GetProviderWeekdayTimelineAttendance(providerId, dayName, lat, lng);
             return Ok(data);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_GET_PROVIDER_WEEKDAY_TIMELINE
 
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_GET_RESIDENT_WEEKDAY_SCHEDULE
         // Resident ki weekday-wise subscription schedule deta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/attendance/resident/{residentId}/weekday/{dayName}
-        [HttpGet("resident/{residentId}/weekday/{dayName}")]
         public async Task<IActionResult> GetResidentWeekdaySchedule(int residentId, string dayName)
+        {
+        try
         {
             var data = await GetResidentWeekdayScheduleAttendance(residentId, dayName);
             return Ok(data);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ATTENDANCE_CONTROLLER_ATTENDANCE_CONTROLLER_GET_RESIDENT_WEEKDAY_SCHEDULE
 
         // SEARCH ID: ATTENDANCE_ACTIVITY
         // User aur role ke hisaab se visit activity deta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/attendance/activity/{userId}
-        [HttpGet("activity/{userId}")]
         public async Task<IActionResult> GetActivity(int userId, [FromQuery] string role = "RESIDENT")
+        {
+        try
         {
             var data = await GetUserActivity(userId, role);
             return Ok(data);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: ATTENDANCE_ACTIVITY
 
         public sealed class StartTripRequest
@@ -295,13 +367,21 @@ namespace fyp2.Controllers
         // Provider ke navigation start karne par delivery ka trip status save karta hai.
         public async Task<IActionResult> StartTrip([FromQuery] int subscriptionId, [FromBody] StartTripRequest? request = null)
         {
+        try
+        {
             var data = await StartTripAttendance(subscriptionId, request?.LateReason);
             if (data == null)
             {
                 return BadRequest(new { message = "Subscription is not active or not scheduled for today." });
             }
             return Ok(data);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: MAP_START_TRIP
 
         // SEARCH ID: MAP_PROXIMITY_ALERT
@@ -313,13 +393,21 @@ namespace fyp2.Controllers
         // Resident ko provider ke qareeb pohanchne ki update dene ka endpoint.
         public async Task<IActionResult> ProximityAlert([FromQuery] int subscriptionId, [FromQuery] int etaMinutes = 10, [FromQuery] int distanceMeters = 200)
         {
+        try
+        {
             var data = await SendProximityAlert(subscriptionId, etaMinutes, distanceMeters);
             if (data == null)
             {
                 return NotFound(new { message = "Subscription not found." });
             }
             return Ok(data);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: MAP_PROXIMITY_ALERT
 
         // 📌 HELPER: Checks if a date falls within a subscription's schedule string

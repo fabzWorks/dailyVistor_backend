@@ -31,9 +31,17 @@ namespace fyp2.Controllers
         [HttpGet("user/{userId}")]
         public async Task<IActionResult> GetByUser(int userId)
         {
+        try
+        {
             var list = await GetByUserOutOfStationRequest(userId);
             return Ok(list);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: OOS_DATA_RELOAD
 
         // SEARCH ID: OOS_API_CALL
@@ -63,7 +71,7 @@ namespace fyp2.Controllers
             }
             catch (InvalidOperationException ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
         }
         // SEARCH ID: OOS_API_CALL
@@ -78,13 +86,21 @@ namespace fyp2.Controllers
         [HttpPost("respond")]
         public async Task<IActionResult> Respond(int oosId, int alternateUserId, string action)
         {
+        try
+        {
             var result = await RespondOutOfStationRequest(oosId, alternateUserId, action);
             if (result.success == false)
             {
                 return BadRequest(result);
             }
             return Ok(result);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: OOS_REQUEST_ACCEPT
         // RELATED SEARCH ID: OOS_REQUEST_REJECT
 
@@ -96,13 +112,21 @@ namespace fyp2.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Cancel(int id, int userId)
         {
+        try
+        {
             int affected = await CancelOutOfStationRequest(id, userId);
             if (affected <= 0)
             {
                 return BadRequest(new { message = "Could not cancel Out of Station period or record not found" });
             }
             return Ok(new { message = "Out of Station period cancelled" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: OOS_CANCEL
 
         // SEARCH ID: OOS_NOTIFICATION_SEND
@@ -113,8 +137,16 @@ namespace fyp2.Controllers
         [HttpGet("delegations/{userId:int}")]
         public async Task<IActionResult> GetDelegations(int userId)
         {
+        try
+        {
             return Ok(await GetDelegationsOutOfStationRequest(userId));
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: OOS_NOTIFICATION_SEND
 
         // End date guzarne wali out-of-station entries expire karta hai.
@@ -367,7 +399,11 @@ namespace fyp2.Controllers
                 from period in _context.OutOfStationPeriods
                 join sender in _context.Users on period.UserId equals sender.UserId
                 join recipient in _context.Users on period.AlternateUserId equals (int?)recipient.UserId
-                from subscription in _context.Subscriptions.Where(s => s.SubscriptionId == period.SubscriptionId).DefaultIfEmpty()
+                from subscription in _context.Subscriptions.Where(s => s.SubscriptionId == period.SubscriptionId
+                    || (period.SubscriptionId == null && period.UserRole == "PROVIDER"
+                        && s.Status.ToUpper() == "ACTIVE"
+                        && _context.ServiceProviders.Any(provider => provider.ProviderId == s.ProviderId && provider.UserId == period.UserId)))
+                    .DefaultIfEmpty()
                 from service in _context.Services.Where(s => s.ServiceId == subscription.ServiceId).DefaultIfEmpty()
                 where period.Action == "ALTERNATE" && statuses.Contains(period.Status)
                     && (period.UserId == userId || period.AlternateUserId == userId)
@@ -382,13 +418,36 @@ namespace fyp2.Controllers
                     RecipientId = period.AlternateUserId,
                     RecipientName = recipient.UserName,
                     ServiceDate = period.StartDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    CoverageDate = period.StartDate,
                     period.CreatedAt, period.SubscriptionId, ServiceName = service.Service, subscription.ProductDetails,
+                    Schedule = subscription.Schedule,
                     VisitFrom = subscription.VisitTime,
                     VisitTo = subscription.VisitEndTime,
+                    ResidentId = subscription.ResidentId,
+                    ResidentName = _context.Users.Where(resident => resident.UserId == subscription.ResidentId)
+                        .Select(resident => resident.UserName).FirstOrDefault(),
+                    ResidentAddress = _context.Addresses.Where(address => address.UserId == subscription.ResidentId)
+                        .OrderByDescending(address => address.AddressId)
+                        .Select(address => address.AddressLine ?? address.Area ?? address.City).FirstOrDefault(),
+                    ResidentLatitude = _context.Addresses.Where(address => address.UserId == subscription.ResidentId)
+                        .OrderByDescending(address => address.AddressId)
+                        .Select(address => (decimal?)address.Latitude).FirstOrDefault(),
+                    ResidentLongitude = _context.Addresses.Where(address => address.UserId == subscription.ResidentId)
+                        .OrderByDescending(address => address.AddressId)
+                        .Select(address => (decimal?)address.Longitude).FirstOrDefault(),
+                    VisitStatus = _context.AttendanceRecords.Where(attendance => attendance.SubscriptionId == period.SubscriptionId
+                            && attendance.AttendanceDate == period.StartDate)
+                        .Select(attendance => attendance.VisitStatus).FirstOrDefault() ?? "UPCOMING",
+                    Instructions = _context.AttendanceRecords.Where(attendance => attendance.SubscriptionId == period.SubscriptionId
+                            && attendance.AttendanceDate == period.StartDate)
+                        .Select(attendance => attendance.Instructions).FirstOrDefault(),
                     Status = period.Status == "ACTIVE" ? "ACCEPTED" : period.Status == "DECLINED" ? "REJECTED" : period.Status
                 };
 
-            return await delegations.ToListAsync();
+            var rows = await delegations.ToListAsync();
+            return rows
+                .Where(row => row.SubscriptionId == null || AttendanceController.IsScheduledForDate(row.Schedule, row.CoverageDate))
+                .ToList<dynamic>();
         }
     }
 }

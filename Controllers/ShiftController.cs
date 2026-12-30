@@ -53,7 +53,7 @@ namespace fyp2.Controllers
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
         }
         // SEARCH ID: PROFILE_SHIFTS
@@ -63,12 +63,19 @@ namespace fyp2.Controllers
         // Shifts list karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/shift
-        [HttpGet]
         public async Task<IActionResult> GetAll()
+        {
+        try
         {
             var shifts = await _context.Shifts.ToListAsync();
             return Ok(shifts);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_GET_ALL
 
         // 📥 INPUT: id (shift ID)
@@ -76,8 +83,9 @@ namespace fyp2.Controllers
         // Shift ID se ek shift deta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/shift/{id}
-        [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
+        {
+        try
         {
             var shift = await _context.Shifts.FirstOrDefaultAsync(s => s.ShiftId == id);
             if (shift == null)
@@ -85,7 +93,13 @@ namespace fyp2.Controllers
                 return NotFound(new { message = $"Shift with ID {id} not found" });
             }
             return Ok(shift);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SHIFT_CONTROLLER_SHIFT_CONTROLLER_GET_BY_ID
 
         // 📥 INPUT: providerId
@@ -97,9 +111,17 @@ namespace fyp2.Controllers
         [HttpGet("provider/{providerId}")]
         public async Task<IActionResult> GetByProviderId(int providerId)
         {
+        try
+        {
             var shifts = await _context.Shifts.Where(s => s.ProviderId == providerId).ToListAsync();
             return Ok(shifts);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PROFILE_LOAD
 
         // 📥 INPUT: id, ShiftDto JSON body
@@ -110,6 +132,8 @@ namespace fyp2.Controllers
         // Endpoint: PUT /api/shift/{id}
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, [FromBody] ShiftDto body)
+        {
+        try
         {
             TimeSpan startTs = ParseTime(body.StartTime, new TimeSpan(7, 0, 0));
             TimeSpan endTs = ParseTime(body.EndTime, new TimeSpan(11, 0, 0));
@@ -126,7 +150,13 @@ namespace fyp2.Controllers
                 return NotFound(new { message = $"Shift with ID {id} not found" });
             }
             return Ok(new { message = "Shift updated successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PROFILE_SHIFTS
 
         // 📥 INPUT: id
@@ -138,13 +168,21 @@ namespace fyp2.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
+        try
+        {
             var rows = await _context.Shifts.Where(s => s.ShiftId == id).ExecuteDeleteAsync();
             if (rows == 0)
             {
                 return NotFound(new { message = $"Shift with ID {id} not found" });
             }
             return Ok(new { message = "Shift deleted successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PROFILE_SHIFTS
 
         // 🛠️ HELPER: Safe time parsing

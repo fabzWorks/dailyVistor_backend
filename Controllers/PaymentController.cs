@@ -15,16 +15,13 @@ namespace fyp2.Controllers
     public partial class PaymentController : ControllerBase
     {
 
-        private readonly ClockReading _clock;
-
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER
         private readonly AppDbContext _context;
 
         // Controller ko uski database aur service dependencies deta hai.
-        public PaymentController(AppDbContext context, ClockReading clock)
+        public PaymentController(AppDbContext context)
         {
             _context = context;
-            _clock = clock;
         }
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER
 
@@ -37,9 +34,11 @@ namespace fyp2.Controllers
         [HttpGet("subscription/{subscriptionId}")]
         public async Task<IActionResult> GetMonthlyPayment(int subscriptionId, string? billingMonth = null)
         {
+        try
+        {
             if (string.IsNullOrWhiteSpace(billingMonth))
             {
-                billingMonth = _clock.Now.ToString("yyyy-MM");
+                billingMonth = _context.Clock.Now.ToString("yyyy-MM");
             }
 
             var payment = await GetOrCalculateMonthlyPayment(subscriptionId, billingMonth);
@@ -48,7 +47,13 @@ namespace fyp2.Controllers
                 return NotFound(new { message = "Subscription not found" });
             }
             return Ok(payment);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PAYMENT_MONTHLY
 
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_CONFIRM_PAYMENT
@@ -56,7 +61,6 @@ namespace fyp2.Controllers
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/payment/confirm
         // Endpoint: POST /api/payments/confirm
-        [HttpPost("confirm")]
         public async Task<IActionResult> ConfirmPayment(
             int subscriptionId,
             string billingMonth,
@@ -65,13 +69,21 @@ namespace fyp2.Controllers
             decimal dailyRate,
             string method = "CASH")
         {
+        try
+        {
             int rows = await ProviderConfirmPayment(subscriptionId, "CONFIRM");
             if (rows <= 0)
             {
                 return BadRequest(new { message = "Payment confirmation failed." });
             }
             return Ok(new { message = "Payment confirmed successfully!" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_CONFIRM_PAYMENT
 
         // SEARCH ID: PAYMENT_OUTSTANDING
@@ -83,14 +95,60 @@ namespace fyp2.Controllers
         [HttpGet("subscription/{subscriptionId}/unpaid")]
         public async Task<IActionResult> GetUnpaidSummary(int subscriptionId)
         {
+        try
+        {
             var summary = await GetUnpaidSummaryPayment(subscriptionId);
             if (summary == null)
             {
                 return NotFound(new { message = "Subscription not found" });
             }
             return Ok(summary);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PAYMENT_OUTSTANDING
+
+        [HttpGet("subscription/{subscriptionId}/history")]
+        public async Task<IActionResult> GetPaymentHistory(int subscriptionId)
+        {
+        try
+        {
+            var subscription = await _context.Subscriptions.AsNoTracking()
+                .Where(row => row.SubscriptionId == subscriptionId)
+                .Select(row => new { row.BillingCycle })
+                .FirstOrDefaultAsync();
+            if (subscription == null) return NotFound(new { message = "Subscription not found." });
+
+            var history = await _context.Payments.AsNoTracking()
+                .Where(row => row.SubscriptionId == subscriptionId)
+                .OrderByDescending(row => row.PaymentDate ?? row.CreatedAt)
+                .ThenByDescending(row => row.PaymentId)
+                .Select(row => new
+                {
+                    row.PaymentId,
+                    BillingPeriod = row.BillingMonth,
+                    BillingCycle = subscription.BillingCycle,
+                    row.PresentDays,
+                    row.DailyRate,
+                    row.TotalAmount,
+                    row.Status,
+                    row.PaymentMethod,
+                    row.PaymentDate,
+                    row.ConfirmedByProvider
+                })
+                .ToListAsync();
+            return Ok(history);
+
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
 
         // SEARCH ID: PAYMENT_REQUEST
         // Provider ka payment amount aur request status save karta hai.
@@ -100,6 +158,8 @@ namespace fyp2.Controllers
         // Endpoint: POST /api/payments/request
         [HttpPost("request")]
         public async Task<IActionResult> RequestPayment([FromBody] System.Text.Json.JsonElement body)
+        {
+        try
         {
             int subscriptionId = ReadSubscriptionId(body);
             if (subscriptionId <= 0)
@@ -120,6 +180,11 @@ namespace fyp2.Controllers
                 }
             }
 
+            if (amount <= 0m)
+            {
+                return BadRequest(new { message = "Payment amount must be greater than zero." });
+            }
+
             int rows = await _context.Subscriptions
                 .Where(row => row.SubscriptionId == subscriptionId)
                 .ExecuteUpdateAsync(setters => setters
@@ -131,7 +196,13 @@ namespace fyp2.Controllers
                 return NotFound(new { message = "Subscription not found" });
             }
             return Ok(new { message = $"Payment request for Rs. {amount} sent to resident." });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PAYMENT_REQUEST
 
         // SEARCH ID: PAYMENT_RESIDENT_SUBMIT
@@ -143,6 +214,8 @@ namespace fyp2.Controllers
         [HttpPost("resident-pay")]
         // Resident ki payment report provider ki confirmation ke liye record karta hai.
         public async Task<IActionResult> ResidentPay([FromBody] System.Text.Json.JsonElement body)
+        {
+        try
         {
             int subscriptionId = ReadSubscriptionId(body);
             if (subscriptionId <= 0)
@@ -159,7 +232,13 @@ namespace fyp2.Controllers
                 return NotFound(new { message = "Subscription not found" });
             }
             return Ok(new { message = "Payment marked as paid by resident. Waiting for provider confirmation." });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PAYMENT_RESIDENT_SUBMIT
 
         // SEARCH ID: PAYMENT_PROVIDER_CONFIRM
@@ -171,6 +250,8 @@ namespace fyp2.Controllers
         [HttpPost("provider-confirm")]
         // Provider ka payment receive ya reject karne ka jawab save karta hai.
         public async Task<IActionResult> ProviderConfirm([FromBody] System.Text.Json.JsonElement body)
+        {
+        try
         {
             int subscriptionId = ReadSubscriptionId(body);
             if (subscriptionId <= 0)
@@ -186,7 +267,13 @@ namespace fyp2.Controllers
                 return BadRequest(new { message = "No pending payment or outstanding balance to confirm." });
             }
             return Ok(new { message = $"Payment confirmation '{action}' processed successfully." });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PAYMENT_PROVIDER_CONFIRM
 
         // SEARCH ID: PAYMENT_MONTHLY
@@ -194,18 +281,25 @@ namespace fyp2.Controllers
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/payment/subscription/{subscriptionId}/breakdown
         // Endpoint: GET /api/payments/subscription/{subscriptionId}/breakdown
-        [HttpGet("subscription/{subscriptionId}/breakdown")]
         public async Task<IActionResult> GetMonthlyBreakdown(int subscriptionId, [FromQuery] int? year = null, [FromQuery] int? month = null)
         {
-            int y = year ?? _clock.Now.Year;
-            int m = month ?? _clock.Now.Month;
+        try
+        {
+            int y = year ?? _context.Clock.Now.Year;
+            int m = month ?? _context.Clock.Now.Month;
             var data = await GetMonthlyBreakdownPayment(subscriptionId, y, m);
             if (data == null)
             {
                 return NotFound(new { message = "Subscription not found." });
             }
             return Ok(data);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PAYMENT_MONTHLY
 
         // SEARCH ID: BACKEND_PAYMENT_CONTROLLER_PAYMENT_CONTROLLER_READ_SUBSCRIPTION_ID
@@ -305,6 +399,7 @@ namespace fyp2.Controllers
                 .Select(row => new
                 {
                     DailyRate = row.DailyRate,
+                    BillingCycle = row.BillingCycle,
                     StartDate = row.StartDate,
                     LastPaymentDate = row.LastPaymentDate,
                     PaymentRequestStatus = (row.PaymentRequestStatus ?? "NONE"),
@@ -319,7 +414,8 @@ namespace fyp2.Controllers
 
             decimal dailyRate = (decimal)sub.DailyRate;
             DateTime? subStartDate = sub.StartDate != null ? (DateTime?)Convert.ToDateTime(sub.StartDate) : null;
-            string? startMonth = subStartDate?.ToString("yyyy-MM");
+            string billingCycle = ((string?)sub.BillingCycle ?? "MONTHLY").ToUpperInvariant();
+            var period = GetBillingWindow(billingCycle, subStartDate ?? _context.Clock.Today, _context.Clock.Today);
             DateTime? lastDate = sub.LastPaymentDate != null ? (DateTime?)sub.LastPaymentDate : null;
 
             // Step 1: Query unbilled attendance rows, explicitly excluding skipped days
@@ -332,7 +428,7 @@ namespace fyp2.Controllers
 
             // Step 2: Calculate unapplied credit only for payments within the active subscription period
             // (ignore historical pre-start_date settled monthly invoices so they never wipe current dues).
-            decimal totalPaidEver = await TotalPaid(subscriptionId, startMonth);
+            decimal totalPaidEver = await TotalPaid(subscriptionId, subStartDate);
 
             int settledDays = await _context.AttendanceRecords
                 .Where(row => row.SubscriptionId == subscriptionId && row.Status == "PRESENT" && (row.IsSkipped == null || row.IsSkipped == false) && (lastDate != null && row.AttendanceDate <= lastDate))
@@ -347,9 +443,18 @@ namespace fyp2.Controllers
                 unpaidAmount = 0m;
             }
 
+            int currentPeriodDays = await BillableAttendance(subscriptionId).CountAsync(a =>
+                a.AttendanceDate >= period.Start && a.AttendanceDate <= period.End);
+
             return new UnpaidSummaryResult
             {
                 SubscriptionId = subscriptionId,
+                BillingCycle = billingCycle,
+                BillingPeriod = period.Key,
+                PeriodStart = period.Start,
+                PeriodEnd = period.End,
+                CurrentPeriodDays = currentPeriodDays,
+                CurrentPeriodAmount = currentPeriodDays * dailyRate,
                 UnpaidDays = unpaidDays,
                 DailyRate = dailyRate,
                 UnpaidAmount = unpaidAmount,
@@ -385,9 +490,12 @@ namespace fyp2.Controllers
 
             decimal amount = subscription.PaymentRequestedAmount ?? 0m;
             decimal rate = subscription.DailyRate;
-            string startMonth = subscription.StartDate.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            DateTime? paymentRequestedAt = subscription.PaymentRequestedAt;
+            var billingPeriod = GetBillingWindow(
+                subscription.BillingCycle,
+                subscription.StartDate,
+                paymentRequestedAt?.Date ?? _context.Clock.Today).Key;
             DateTime? lastDate = subscription.LastPaymentDate;
-            string month = _clock.Now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
             var unpaid = await GetUnpaidSummaryPayment(subscriptionId);
             decimal totalUnpaidAmount = unpaid?.UnpaidAmount ?? 0m;
             int totalUnpaidDays = unpaid?.UnpaidDays ?? 0;
@@ -402,7 +510,7 @@ namespace fyp2.Controllers
                 return 0;
             }
 
-            decimal totalPaidEver = await TotalPaid(subscriptionId, startMonth);
+            decimal totalPaidEver = await TotalPaid(subscriptionId, subscription.StartDate);
             var attendance = BillableAttendance(subscriptionId);
             int settledDays = await attendance.CountAsync(a => lastDate != null && a.AttendanceDate <= lastDate);
             decimal priorCredit = Math.Max(0m, totalPaidEver - settledDays * rate);
@@ -411,12 +519,12 @@ namespace fyp2.Controllers
 
             if (amount >= totalUnpaidAmount && totalUnpaidAmount > 0m)
             {
-                newLastPaymentDate = _clock.Today;
+                newLastPaymentDate = _context.Clock.Today;
                 coveredDays = Math.Max(coveredDays, totalUnpaidDays);
             }
             else if (coveredDays >= totalUnpaidDays && totalUnpaidDays > 0)
             {
-                newLastPaymentDate = _clock.Today;
+                newLastPaymentDate = _context.Clock.Today;
             }
             else if (coveredDays > 0)
             {
@@ -433,22 +541,22 @@ namespace fyp2.Controllers
                 .SetProperty(s => s.PaymentRequestStatus, "NONE")
                 .SetProperty(s => s.PaymentRequestedAmount, 0m));
 
-            var payments = _context.Payments.Where(p => p.SubscriptionId == subscriptionId && p.BillingMonth == month);
+            var payments = _context.Payments.Where(p => p.SubscriptionId == subscriptionId && p.BillingMonth == billingPeriod);
             int updated = await payments.ExecuteUpdateAsync(u => u
                 .SetProperty(p => p.TotalAmount, p => p.TotalAmount + amount)
                 .SetProperty(p => p.PresentDays, p => p.PresentDays + coveredDays)
                 .SetProperty(p => p.DailyRate, rate)
                 .SetProperty(p => p.Status, "PAID")
                 .SetProperty(p => p.PaymentMethod, "CASH")
-                .SetProperty(p => p.PaymentDate, _clock.Today)
+                .SetProperty(p => p.PaymentDate, _context.Clock.Today)
                 .SetProperty(p => p.ConfirmedByProvider, true));
             if (updated == 0)
             {
                 _context.Payments.Add(new Payment
                 {
-                    SubscriptionId = subscriptionId, BillingMonth = month, PresentDays = coveredDays,
+                    SubscriptionId = subscriptionId, BillingMonth = billingPeriod, PresentDays = coveredDays,
                     DailyRate = rate, TotalAmount = amount, Status = "PAID", PaymentMethod = "CASH",
-                    PaymentDate = _clock.Today, ConfirmedByProvider = true
+                    PaymentDate = _context.Clock.Today, ConfirmedByProvider = true
                 });
                 await _context.SaveChangesAsync();
             }
@@ -545,12 +653,38 @@ namespace fyp2.Controllers
 
         // Subscription ki paid payments ka total nikalta hai.
         // Endpoint: Backend helper.
-        private async Task<decimal> TotalPaid(int subscriptionId, string? startMonth)
+        private async Task<decimal> TotalPaid(int subscriptionId, DateTime? startDate)
         {
             return await _context.Payments
                 .Where(p => p.SubscriptionId == subscriptionId && p.Status == "PAID"
-                    && (startMonth == null || string.Compare(p.BillingMonth, startMonth) >= 0))
+                    && (startDate == null || p.PaymentDate == null || p.PaymentDate >= startDate))
                 .SumAsync(p => (decimal?)p.TotalAmount) ?? 0m;
+        }
+
+        private static (string Key, DateTime Start, DateTime End) GetBillingWindow(string billingCycle, DateTime planStart, DateTime targetDate)
+        {
+            DateTime start;
+            DateTime end;
+            string cycle = (billingCycle ?? "MONTHLY").Trim().ToUpperInvariant();
+
+            if (cycle == "WEEKLY")
+            {
+                DateTime anchor = planStart.Date;
+                int weeksFromStart = targetDate.Date < anchor ? 0 : (targetDate.Date - anchor).Days / 7;
+                start = anchor.AddDays(weeksFromStart * 7);
+                end = start.AddDays(6);
+                return ($"W{start:yyyy-MM-dd}", start, end);
+            }
+
+            if (cycle == "DAILY")
+            {
+                start = targetDate.Date;
+                return ($"D{start:yyyy-MM-dd}", start, start);
+            }
+
+            start = new DateTime(targetDate.Year, targetDate.Month, 1);
+            end = start.AddMonths(1).AddDays(-1);
+            return (start.ToString("yyyy-MM", CultureInfo.InvariantCulture), start, end);
         }
     }
 }

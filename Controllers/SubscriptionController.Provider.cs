@@ -57,7 +57,6 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<List<object>> GetByProviderSubscription(int providerId)
         {
-            await _attController.ProcessAttendanceTimeouts();
             var resultList = new List<object>();
 
             // Provider IDs and user IDs are separate keys.
@@ -183,6 +182,7 @@ namespace fyp2.Controllers
                     VisitTime = sub.VisitTime ?? "07:00 AM",
                     VisitEndTime = sub.VisitEndTime ?? "08:00 AM",
                     DailyRate = sub.DailyRate,
+                    BillingCycle = sub.BillingCycle,
                     StartDate = sub.StartDate.ToString("yyyy-MM-dd"),
                     Status = sub.Status,
                     CreatedAt = sub.CreatedAt,
@@ -355,6 +355,7 @@ namespace fyp2.Controllers
                         VisitTime = sub.VisitTime ?? "07:00 AM",
                         VisitEndTime = sub.VisitEndTime ?? "08:00 AM",
                         DailyRate = sub.DailyRate,
+                        BillingCycle = sub.BillingCycle,
                         StartDate = sub.StartDate.ToString("yyyy-MM-dd"),
                         Status = sub.Status,
                         CreatedAt = sub.CreatedAt,

@@ -26,7 +26,6 @@ namespace fyp2.Controllers
         // User ke liye address create karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: POST /api/address
-        [HttpPost]
         public async Task<IActionResult> Create(int userId, decimal latitude, decimal longitude, string? country = null, string? province = null, string? city = null, string? area = null, string? locationType = "Home", string? addressLine = null)
         {
             try
@@ -36,7 +35,7 @@ namespace fyp2.Controllers
             }
             catch (Exception ex)
             {
-                return BadRequest(new { message = ex.Message });
+                return StatusCode(500, ex.Message);
             }
         }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_CREATE
@@ -45,28 +44,74 @@ namespace fyp2.Controllers
         // Saved addresses list karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/address
-        [HttpGet]
         public async Task<IActionResult> GetAll()
         {
-            var addresses = await _context.Addresses.ToListAsync();
+        try
+        {
+            var addresses = await _context.Addresses
+                .OrderBy(row => row.AddressId)
+                .Select(row => new
+                {
+                    row.AddressId,
+                    row.UserId,
+                    row.Latitude,
+                    row.Longitude,
+                    row.Country,
+                    row.Province,
+                    row.City,
+                    row.Area,
+                    row.LocationType,
+                    row.AddressLine,
+                    row.CreatedAt
+                })
+                .ToListAsync();
             return Ok(addresses);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_ALL
 
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_BY_ID
         // Address ID se ek address deta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/address/{id}
-        [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
-            var address = await _context.Addresses.FirstOrDefaultAsync(a => a.AddressId == id);
+        try
+        {
+            var address = await _context.Addresses
+                .Where(row => row.AddressId == id)
+                .Select(row => new
+                {
+                    row.AddressId,
+                    row.UserId,
+                    row.Latitude,
+                    row.Longitude,
+                    row.Country,
+                    row.Province,
+                    row.City,
+                    row.Area,
+                    row.LocationType,
+                    row.AddressLine,
+                    row.CreatedAt
+                })
+                .FirstOrDefaultAsync();
             if (address == null)
             {
                 return NotFound(new { message = $"Address with ID {id} not found" });
             }
             return Ok(address);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_BY_ID
 
         // SEARCH ID: PROFILE_LOAD
@@ -77,20 +122,43 @@ namespace fyp2.Controllers
         [HttpGet("user/{userId}")]
         public async Task<IActionResult> GetByUserId(int userId)
         {
+        try
+        {
             var addresses = await _context.Addresses
                 .Where(a => a.UserId == userId)
                 .OrderByDescending(a => a.AddressId)
+                .Select(a => new
+                {
+                    a.AddressId,
+                    a.UserId,
+                    a.Latitude,
+                    a.Longitude,
+                    a.Country,
+                    a.Province,
+                    a.City,
+                    a.Area,
+                    a.LocationType,
+                    a.AddressLine,
+                    a.CreatedAt
+                })
                 .ToListAsync();
             return Ok(addresses);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: PROFILE_LOAD
 
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_UPDATE
         // Saved address aur coordinates update karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: PUT /api/address/{id}
-        [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, decimal latitude, decimal longitude, string? country = null, string? province = null, string? city = null, string? area = null, string? locationType = "Home", string? addressLine = null)
+        {
+        try
         {
             var rows = await UpdateAddress(id, latitude, longitude, country, province, city, area, locationType, addressLine);
             if (rows == 0)
@@ -98,15 +166,22 @@ namespace fyp2.Controllers
                 return NotFound(new { message = $"Address with ID {id} not found" });
             }
             return Ok(new { message = "Address updated successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_UPDATE
 
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_DELETE
         // Address delete karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: DELETE /api/address/{id}
-        [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
+        {
+        try
         {
             var rows = await _context.Addresses.Where(a => a.AddressId == id).ExecuteDeleteAsync();
             if (rows == 0)
@@ -114,19 +189,32 @@ namespace fyp2.Controllers
                 return NotFound(new { message = $"Address with ID {id} not found" });
             }
             return Ok(new { message = "Address deleted successfully" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_DELETE
 
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_NEARBY
         // Current user ki location se qareebi users dhoondta hai. Role aur service filter kar sakta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/address/nearby
-        [HttpGet("nearby")]
         public async Task<IActionResult> GetNearby(int currentUserId, string role = "RESIDENT", string? service = null)
+        {
+        try
         {
             var list = await GetNearbyUsers(currentUserId, role, service);
             return Ok(list);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_ADDRESS_CONTROLLER_ADDRESS_CONTROLLER_GET_NEARBY
 
         // User ka naya address save karta hai.

@@ -10,7 +10,7 @@ namespace fyp2.Controllers
     {
         // Nayi delivery subscription save karta hai.
         // Endpoint: Backend helper.
-        private async Task<int> InsertSubscription(int? requestId, int residentId, int providerId, int serviceId, string productDetails, string schedule, string visitTime, string visitEndTime, decimal dailyRate)
+        private async Task<int> InsertSubscription(int? requestId, int residentId, int providerId, int serviceId, string productDetails, string schedule, string visitTime, string visitEndTime, decimal dailyRate, string billingCycle)
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
             var subscription = new Subscription
@@ -25,6 +25,7 @@ namespace fyp2.Controllers
                 VisitTime = visitTime,
                 VisitEndTime = visitEndTime,
                 DailyRate = dailyRate,
+                BillingCycle = billingCycle,
                 Status = "ACTIVE"
             };
             _context.Subscriptions.Add(subscription);

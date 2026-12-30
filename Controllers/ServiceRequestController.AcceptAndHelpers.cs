@@ -21,6 +21,8 @@ namespace fyp2.Controllers
         // Request ka pending status aur provider ki capacity check karke subscription banata hai.
         public async Task<IActionResult> AcceptRequest(int requestId)
         {
+        try
+        {
 
             // 1. Fetch the request details using simple step-by-step queries
             // SEARCH ID: REQUEST_SERVICE_ACCEPT_PENDING_LOOKUP
@@ -39,6 +41,9 @@ namespace fyp2.Controllers
                     from_time = row.FromTime,
                     to_time = row.ToTime,
                     status = row.Status,
+                    request_type = row.RequestType,
+                    billing_cycle = row.BillingCycle,
+                    total_amount = row.TotalAmount,
                     notes = row.Notes,
                     created_at = row.CreatedAt
                 })
@@ -71,6 +76,66 @@ namespace fyp2.Controllers
                 .Where(row => row.UserId == provUserId)
                 .Select(row => row.UserName)
                 .FirstOrDefaultAsync() ?? "Service Provider";
+
+            // One-time orders are not subscriptions. Accept the order and return.
+            if (string.Equals((string?)req.request_type, "ONE_TIME", StringComparison.OrdinalIgnoreCase))
+            {
+                DateTime orderDate = Convert.ToDateTime(req.start_date).Date;
+                string orderDay = orderDate.ToString("dddd", CultureInfo.InvariantCulture);
+                string orderItems = (string)(req.notes ?? "");
+                try
+                {
+                    using var document = JsonDocument.Parse(orderItems.Split(" • Note: ", StringSplitOptions.None)[0]);
+                    if (document.RootElement.ValueKind == JsonValueKind.Array)
+                    {
+                        orderItems = string.Join(", ", document.RootElement.EnumerateArray().Select(item =>
+                        {
+                            string name = item.TryGetProperty("productName", out var product) ? product.GetString() ?? "Service item" : "Service item";
+                            string unit = item.TryGetProperty("unit", out var unitValue) ? unitValue.GetString() ?? "" : "";
+                            decimal qty = item.TryGetProperty("quantity", out var quantity) && quantity.TryGetDecimal(out var parsed) ? parsed : 1m;
+                            return $"{name} ({qty:0.##} {unit})".Trim();
+                        }));
+                    }
+                }
+                catch { }
+                var dailySubscription = new Subscription
+                {
+                    RequestId = requestId,
+                    ResidentId = (int)req.resident_id,
+                    ProviderId = provId,
+                    ServiceId = srvId,
+                    StartDate = orderDate,
+                    Schedule = orderDay,
+                    BillingCycle = "DAILY",
+                    VisitTime = ((TimeSpan)req.from_time).ToString(@"hh\:mm"),
+                    VisitEndTime = ((TimeSpan)req.to_time).ToString(@"hh\:mm"),
+                    DailyRate = (decimal?)req.total_amount ?? 0m,
+                    ProductDetails = orderItems,
+                    Status = "ACTIVE"
+                };
+                await using var orderTransaction = await _context.Database.BeginTransactionAsync();
+                int updated = await _context.ServiceRequests
+                    .Where(row => row.RequestId == requestId && row.Status == "PENDING")
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Status, "ACCEPTED"));
+                if (updated == 0)
+                {
+                    await orderTransaction.RollbackAsync();
+                    return Conflict(new { message = "This order was already handled." });
+                }
+                _context.Subscriptions.Add(dailySubscription);
+                _context.Notifications.Add(new Notification
+                {
+                    UserId = (int)req.resident_id,
+                    Title = "Milk order accepted",
+                    Message = $"{providerName} accepted your one-time milk order. Pay Rs. {req.total_amount:0.00} in cash when it arrives.",
+                    Type = "REQUEST",
+                    IsRead = false,
+                    CreatedAt = _context.Clock.Now
+                });
+                await _context.SaveChangesAsync();
+                await orderTransaction.CommitAsync();
+                return Ok(new { message = "One-time order accepted and added to today's delivery route.", requestId, subscriptionId = dailySubscription.SubscriptionId, totalAmount = (decimal?)req.total_amount });
+            }
 
             // 2. Capacity Check: Ensure provider has not already booked 6 residents in this 1-hour slot
             string reqNotesForCap = (string)(req.notes ?? "");
@@ -180,7 +245,7 @@ namespace fyp2.Controllers
             // SEARCH ID: REQUEST_SERVICE_SUBSCRIPTION_INSERT
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
 
-            DateTime startDate = req.start_date is DateTime requestedDate ? requestedDate.Date : _clock.Today;
+            DateTime startDate = req.start_date is DateTime requestedDate ? requestedDate.Date : _context.Clock.Today;
 
             // Check if request contains multiple schedule groups (e.g. Group 1: Mon,Tue [03:00 PM-04:00 PM]; Group 2: Fri,Sat [07:00 PM-08:00 PM])
             var groupMatches = System.Text.RegularExpressions.Regex.Matches(
@@ -231,6 +296,7 @@ namespace fyp2.Controllers
                         StartDate = startDate,
                         ProductDetails = groupProductDetails,
                         Schedule = groupDays,
+                        BillingCycle = (string)(req.billing_cycle ?? "MONTHLY"),
                         VisitTime = groupFrom,
                         VisitEndTime = groupTo,
                         DailyRate = groupDailyRate
@@ -251,6 +317,7 @@ namespace fyp2.Controllers
                     StartDate = startDate,
                     ProductDetails = !string.IsNullOrWhiteSpace(prodSection) ? prodSection : productDetails,
                     Schedule = (string)(req.selected_days ?? "Daily"),
+                    BillingCycle = (string)(req.billing_cycle ?? "MONTHLY"),
                     VisitTime = (string)(req.from_time?.ToString() ?? "07:00 AM"),
                     VisitEndTime = (string)(req.to_time?.ToString() ?? "08:00 AM"),
                     DailyRate = singleDailyRate
@@ -272,7 +339,13 @@ namespace fyp2.Controllers
             await tx.CommitAsync();
 
             return Ok(new { message = "Request accepted and subscription activated!", subscriptionId = subId });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_ACCEPT_REQUEST
 
         // Helper 1: Check if provider already has 6 clients in this time slot
@@ -401,7 +474,7 @@ namespace fyp2.Controllers
             {
                 return raw.Substring(0, 10);
             }
-            return _clock.Now.ToString("yyyy-MM-dd");
+            return _context.Clock.Now.ToString("yyyy-MM-dd");
         }
         // SEARCH ID: BACKEND_SERVICE_REQUEST_CONTROLLER_ACCEPT_AND_HELPERS_SERVICE_REQUEST_CONTROLLER_READ_DATE
 

@@ -16,7 +16,7 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<int> AdjustDayAttendance(int subscriptionId, DateTime date, bool isSkipped, decimal? quantity, string? notes)
         {
-            if (date.Date < _clock.Today)
+            if (date.Date < _context.Clock.Today)
             {
                 throw new InvalidOperationException("Past dates cannot be changed.");
             }
@@ -43,7 +43,7 @@ namespace fyp2.Controllers
                     .SetProperty(a => a.Status, status)
                     .SetProperty(a => a.Notes, a => notes ?? a.Notes)
                     .SetProperty(a => a.MarkedBy, "RESIDENT")
-                    .SetProperty(a => a.MarkedAt, _clock.Now));
+                    .SetProperty(a => a.MarkedAt, _context.Clock.Now));
 
             if (rows == 0)
             {
@@ -62,7 +62,7 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<int> RequestAdjustmentAttendance(int subscriptionId, DateTime date, bool isSkipped, decimal? quantity, string? notes)
         {
-            if (date.Date < _clock.Today)
+            if (date.Date < _context.Clock.Today)
             {
                 throw new InvalidOperationException("Past dates cannot be changed.");
             }
@@ -105,7 +105,7 @@ namespace fyp2.Controllers
             attendance.RequestedQuantity = quantity;
             attendance.RequestedIsSkipped = isSkipped;
             attendance.RequestedNotes = notes;
-            attendance.RequestedAt = _clock.Now;
+            attendance.RequestedAt = _context.Clock.Now;
             attendance.MarkedBy = "RESIDENT";
             if (existing == null)
             {
@@ -173,7 +173,7 @@ namespace fyp2.Controllers
                 attendance.VisitStatus = "COUNTER_OFFER";
                 attendance.RequestedQuantity = quantity;
                 attendance.RequestedNotes = notes;
-                attendance.RequestedAt = _clock.Now;
+                attendance.RequestedAt = _context.Clock.Now;
                 message = $"Provider proposed a counter-offer: {quantity:0.##}L ({notes ?? "Limited stock"}).";
             }
             else if (response == "DECLINE")
@@ -199,7 +199,7 @@ namespace fyp2.Controllers
             }
 
             attendance.MarkedBy = "PROVIDER";
-            attendance.MarkedAt = _clock.Now;
+            attendance.MarkedAt = _context.Clock.Now;
             if (subscription.ResidentId > 0)
             {
                 _context.Notifications.Add(new Notification

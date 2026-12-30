@@ -27,14 +27,21 @@ namespace fyp2.Controllers
         // Available services list karta hai.
         // Base URL: http://127.0.0.1:5298
         // Endpoint: GET /api/catalog/services
-        [HttpGet("services")]
         public async Task<IActionResult> GetServices()
+        {
+        try
         {
             var services = await _context.Services
                 .OrderBy(service => service.Service)
                 .ToListAsync();
             return Ok(services);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: CATALOG_SERVICE_LIST
 
         // SEARCH ID: CATALOG_PRODUCT_SELECTION
@@ -45,12 +52,20 @@ namespace fyp2.Controllers
         [HttpGet("products")]
         public async Task<IActionResult> GetProducts(int? serviceId)
         {
+        try
+        {
             var products = await _context.Products
                 .Where(p => serviceId == null || p.ServiceId == serviceId)
                 .OrderBy(p => p.ProductId)
                 .ToListAsync();
             return Ok(products);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: CATALOG_PRODUCT_SELECTION
         // Provider ka product price list deta hai.
         // Frontend: Unified Signup, Shared Edit Profile, Resident Request Service.
@@ -58,6 +73,8 @@ namespace fyp2.Controllers
         // Endpoint: GET /api/catalog/providers/{providerId}/prices
         [HttpGet("providers/{providerId}/prices")]
         public async Task<IActionResult> GetProviderPrices(int providerId)
+        {
+        try
         {
             var prices = await _context.ProviderPrices
                 .Where(price => price.ProviderId == providerId)
@@ -75,7 +92,13 @@ namespace fyp2.Controllers
                     })
                 .ToListAsync();
             return Ok(prices);
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: CATALOG_PRODUCT_SELECTION
         // RELATED SEARCH ID: CATALOG_PRICE_MANAGEMENT
         // Provider ke product ki price create ya update karta hai.
@@ -85,9 +108,17 @@ namespace fyp2.Controllers
         [HttpPost("providers/{providerId}/prices")]
         public async Task<IActionResult> SetProviderPrice(int providerId, int productId, decimal price)
         {
+        try
+        {
             await SetProviderPriceCatalog(providerId, productId, price);
             return Ok(new { message = "Price saved successfully!" });
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: CATALOG_PRODUCT_SELECTION
         // RELATED SEARCH ID: CATALOG_PRICE_MANAGEMENT
 
@@ -99,10 +130,18 @@ namespace fyp2.Controllers
         [HttpDelete("providers/{providerId}/prices/{productId}")]
         public async Task<IActionResult> RemoveProviderPrice(int providerId, int productId)
         {
+        try
+        {
             await _context.ProviderPrices.Where(p => p.ProviderId == providerId && p.ProductId == productId)
                 .ExecuteDeleteAsync();
             return NoContent();
+
         }
+        catch (Exception ex)
+        {
+            return StatusCode(500, ex.Message);
+        }
+    }
         // SEARCH ID: CATALOG_PRICE_MANAGEMENT
 
         // 📌 WHAT THIS FUNCTION DOES: Sets or updates a provider's price for a product.

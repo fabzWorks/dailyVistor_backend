@@ -16,7 +16,7 @@ namespace fyp2.Controllers
         private async Task<object> GetProviderWeekdayTimelineAttendance(int providerId, string dayName, double? originLat = null, double? originLng = null)
         {
             DateTime targetDate = ResolveDateForWeekday(dayName);
-            bool isToday = targetDate.Date == _clock.Today;
+            bool isToday = targetDate.Date == _context.Clock.Today;
             if (isToday)
             {
                 await ProcessAttendanceTimeouts();
@@ -78,7 +78,7 @@ namespace fyp2.Controllers
                 })
                 .ToListAsync())
                 .Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate))
-                .Where(s => !isToday || s.start_date == null || Convert.ToDateTime(s.start_date).Date <= _clock.Today)
+                .Where(s => !isToday || s.start_date == null || Convert.ToDateTime(s.start_date).Date <= _context.Clock.Today)
                 .ToList();
 
             var items = new List<dynamic>();
@@ -103,7 +103,7 @@ namespace fyp2.Controllers
                     .FirstOrDefaultAsync() ?? "Service";
                 var att = isToday
                     ? (dynamic?)await _context.AttendanceRecords
-                        .Where(row => row.SubscriptionId == subId && row.AttendanceDate == _clock.Today)
+                        .Where(row => row.SubscriptionId == subId && row.AttendanceDate == _context.Clock.Today)
                         .Select(row => new { visit_status = row.VisitStatus, status = row.Status, instructions = row.Instructions })
                         .FirstOrDefaultAsync()
                     : null;
@@ -184,7 +184,7 @@ namespace fyp2.Controllers
         private async Task<object> GetResidentWeekdayScheduleAttendance(int residentId, string dayName)
         {
             DateTime targetDate = ResolveDateForWeekday(dayName);
-            bool isToday = targetDate.Date == _clock.Today;
+            bool isToday = targetDate.Date == _context.Clock.Today;
             if (isToday)
             {
                 await ProcessAttendanceTimeouts();
@@ -220,7 +220,7 @@ namespace fyp2.Controllers
                 })
                 .ToListAsync())
                 .Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate))
-                .Where(s => !isToday || s.start_date == null || Convert.ToDateTime(s.start_date).Date <= _clock.Today)
+                .Where(s => !isToday || s.start_date == null || Convert.ToDateTime(s.start_date).Date <= _context.Clock.Today)
                 .ToList();
 
             var services = new List<dynamic>();
@@ -241,7 +241,7 @@ namespace fyp2.Controllers
                     .FirstOrDefaultAsync() ?? "Service";
                 var att = isToday
                     ? (dynamic?)await _context.AttendanceRecords
-                        .Where(row => row.SubscriptionId == subId && row.AttendanceDate == _clock.Today)
+                        .Where(row => row.SubscriptionId == subId && row.AttendanceDate == _context.Clock.Today)
                         .Select(row => new { visit_status = row.VisitStatus, status = row.Status, instructions = row.Instructions })
                         .FirstOrDefaultAsync()
                     : null;
@@ -293,11 +293,11 @@ namespace fyp2.Controllers
                     .Where(row => row.UserId == userId)
                     .Select(row => row.ProviderId)
                     .FirstOrDefaultAsync();
-                rawItems = await GetTodayJobsForProvider(provId > 0 ? provId : userId, _clock.Today);
+                rawItems = await GetTodayJobsForProvider(provId > 0 ? provId : userId, _context.Clock.Today);
             }
             else
             {
-                rawItems = await GetJobsForResident(userId, _clock.Today);
+                rawItems = await GetJobsForResident(userId, _context.Clock.Today);
             }
 
             var pending = new List<dynamic>();
@@ -325,7 +325,7 @@ namespace fyp2.Controllers
 
             return new
             {
-                Date = _clock.Today.ToString("yyyy-MM-dd"),
+                Date = _context.Clock.Today.ToString("yyyy-MM-dd"),
                 PendingCount = pending.Count,
                 CompletedCount = completed.Count,
                 DelayedCount = delayed.Count,
@@ -340,7 +340,7 @@ namespace fyp2.Controllers
         private DateTime ResolveDateForWeekday(string dayName)
         {
             string lower = (dayName ?? "").Trim().ToLowerInvariant();
-            DayOfWeek targetDow = _clock.Today.DayOfWeek;
+            DayOfWeek targetDow = _context.Clock.Today.DayOfWeek;
             if (lower.StartsWith("mon"))
             {
                 targetDow = DayOfWeek.Monday;
@@ -370,9 +370,9 @@ namespace fyp2.Controllers
                 targetDow = DayOfWeek.Sunday;
             }
 
-            int todayOffset = ((int)_clock.Today.DayOfWeek + 6) % 7; // Mon=0..Sun=6
+            int todayOffset = ((int)_context.Clock.Today.DayOfWeek + 6) % 7; // Mon=0..Sun=6
             int targetOffset = ((int)targetDow + 6) % 7;
-            return _clock.Today.AddDays(targetOffset - todayOffset);
+            return _context.Clock.Today.AddDays(targetOffset - todayOffset);
         }
 
         // Do coordinates ka fasla meters mein nikalta hai.
