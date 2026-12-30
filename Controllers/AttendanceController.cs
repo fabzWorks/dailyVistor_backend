@@ -281,6 +281,11 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: ATTENDANCE_ACTIVITY
 
+        public sealed class StartTripRequest
+        {
+            public string? LateReason { get; set; }
+        }
+
         // SEARCH ID: MAP_START_TRIP
         // Aaj ki active subscription ka delivery trip start karta hai.
         // Frontend: Resident / Visitor Dashboard.
@@ -288,9 +293,9 @@ namespace fyp2.Controllers
         // Endpoint: POST /api/attendance/start-trip
         [HttpPost("start-trip")]
         // Provider ke navigation start karne par delivery ka trip status save karta hai.
-        public async Task<IActionResult> StartTrip([FromQuery] int subscriptionId)
+        public async Task<IActionResult> StartTrip([FromQuery] int subscriptionId, [FromBody] StartTripRequest? request = null)
         {
-            var data = await StartTripAttendance(subscriptionId);
+            var data = await StartTripAttendance(subscriptionId, request?.LateReason);
             if (data == null)
             {
                 return BadRequest(new { message = "Subscription is not active or not scheduled for today." });

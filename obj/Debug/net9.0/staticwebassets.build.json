@@ -1,1 +1,12 @@
-{"Version":1,"Hash":"LYUN70XXlDvMWKodStgU97o6790neTIt3D93BZaXvLg=","Source":"fyp2","BasePath":"/","Mode":"Root","ManifestType":"Build","ReferencedProjectsConfiguration":[],"DiscoveryPatterns":[],"Assets":[],"Endpoints":[]}
+{
+  "Version": 1,
+  "Hash": "FCfESXzKZckUkIoMxm6wtMQ2JN+S6JV7xfuil4SwBZY=",
+  "Source": "fyp2",
+  "BasePath": "_content/fyp2",
+  "Mode": "Default",
+  "ManifestType": "Build",
+  "ReferencedProjectsConfiguration": [],
+  "DiscoveryPatterns": [],
+  "Assets": [],
+  "Endpoints": []
+}

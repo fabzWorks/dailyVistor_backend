@@ -1,8 +1,8 @@
--- FYP2 schema for fresh MySQL 8 databases.
+-- DailyVisitorDB schema for fresh MySQL 8 databases.
 -- Existing tables and catalog entries are kept when the script is rerun.
 -- Existing installations with older table definitions require a separate upgrade.
 
-CREATE DATABASE IF NOT EXISTS `FYP2`
+CREATE DATABASE IF NOT EXISTS `DailyVisitorDB`
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_0900_ai_ci;
 -- =====================================================
@@ -20,7 +20,7 @@ CREATE DATABASE IF NOT EXISTS `FYP2`
 -- RELATED FILES: —.
 -- MODIFICATION GUIDE: Naye column ya reference ke liye table definitions aur seed INSERT column order dono check karo.
 -- =====================================================
-USE `FYP2`;
+USE `DailyVisitorDB`;
 
 CREATE TABLE IF NOT EXISTS `User` (
   `user_id` INT NOT NULL AUTO_INCREMENT,

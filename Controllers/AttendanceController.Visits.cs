@@ -52,6 +52,12 @@ namespace fyp2.Controllers
             var slotEnd = ParseSlotTime((string?)subInfo.visit_end_time);
             var slotStart = ParseSlotTime((string?)subInfo.visit_time);
             TimeSpan lateThreshold = slotEnd ?? slotStart ?? new TimeSpan(23, 59, 59);
+            if (slotEnd == TimeSpan.Zero)
+            {
+                lateThreshold = slotStart.HasValue && slotStart.Value < TimeSpan.FromHours(12)
+                    ? TimeSpan.FromHours(12)
+                    : TimeSpan.FromDays(1);
+            }
             bool isLate = visitDate.Date == _clock.Today && _clock.Now.TimeOfDay > lateThreshold;
 
             string effectiveVisitStatus = visitStatus;
@@ -126,9 +132,13 @@ namespace fyp2.Controllers
         //    and sends a live notification to the resident (or redirected neighbour).
         // Delivery trip start karta hai aur resident ko update deta hai.
         // Endpoint: Backend helper.
-        private async Task<object?> StartTripAttendance(int subscriptionId)
+        private async Task<object?> StartTripAttendance(int subscriptionId, string? lateReason = null)
         {
-            int rows = await MarkVisitAttendance(subscriptionId, _clock.Today, "NAVIGATING", "PENDING", "Provider started delivery trip", "PROVIDER");
+            string? reason = string.IsNullOrWhiteSpace(lateReason) ? null : lateReason.Trim();
+            string tripNote = reason == null
+                ? "Provider started delivery trip"
+                : $"Provider started late delivery trip. Reason: {reason}";
+            int rows = await MarkVisitAttendance(subscriptionId, _clock.Today, "NAVIGATING", "PENDING", tripNote, "PROVIDER");
             if (rows <= 0)
             {
                 return null;
@@ -144,13 +154,18 @@ namespace fyp2.Controllers
             int targetUserId = info.AltUserId != null && (int)info.AltUserId > 0 ? (int)info.AltUserId : (int)info.resident_id;
             string provName = (string)(info.ProviderName ?? "Provider");
             string srvName = (string)(info.ServiceName ?? "Service");
+            string message = $"{provName} has started the trip for your {srvName}.";
+            if (reason != null)
+            {
+                message += $" Sorry for the delay. Reason: {reason}";
+            }
 
             {
                 var model = new Notification
                 {
                     UserId = targetUserId,
                     Title = "Visitor on the Way! 🚚",
-                    Message = (provName + " has started the trip for your " + srvName + "."),
+                    Message = message,
                     Type = "ARRIVAL",
                     IsRead = false,
                     CreatedAt = _context.Clock.LocalTime.DateTime

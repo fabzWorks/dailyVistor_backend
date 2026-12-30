@@ -189,6 +189,15 @@ namespace fyp2.Controllers
                 var startTime = ParseSlotTime(startTimeStr);
                 TimeSpan threshold = endTime ?? startTime ?? new TimeSpan(23, 59, 59);
 
+                // For a morning delivery, the app's 00:00 end value represents the noon cutoff.
+                // Overnight services keep midnight as their end of day.
+                if (endTime == TimeSpan.Zero)
+                {
+                    threshold = startTime.HasValue && startTime.Value < TimeSpan.FromHours(12)
+                        ? TimeSpan.FromHours(12)
+                        : TimeSpan.FromDays(1);
+                }
+
                 // If current time has passed the end of the scheduled visit slot, flag as DELAYED (Running Late), NOT Absent!
                 if (nowTime > threshold)
                 {
@@ -229,6 +238,18 @@ namespace fyp2.Controllers
                                     .SetProperty(row => row.UpdatedAt, _context.Clock.Now));
                         }
                     }
+                }
+                else if (endTime == TimeSpan.Zero)
+                {
+                    // Undo the old midnight-as-start-of-day mistake for today's still-open slots.
+                    await _context.AttendanceRecords
+                        .Where(row => row.SubscriptionId == subId && row.AttendanceDate == today &&
+                            row.Status == "PENDING" && row.VisitStatus == "DELAYED" &&
+                            !(row.IsSkipped ?? false))
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(row => row.VisitStatus, "UPCOMING")
+                            .SetProperty(row => row.Notes, (string?)null)
+                            .SetProperty(row => row.UpdatedAt, _context.Clock.Now));
                 }
             }
         }
