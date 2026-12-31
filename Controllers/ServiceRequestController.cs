@@ -644,6 +644,10 @@ namespace fyp2.Controllers
             order.PaymentStatus = "PAID";
             order.Status = "COMPLETED";
             await _context.SaveChangesAsync();
+            await _context.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO Payment (subscription_id, billing_month, present_days, daily_rate, total_amount, status, payment_method, payment_date, confirmed_by_provider)
+                SELECT subscription_id, CONCAT('D', DATE_FORMAT(start_date, '%Y-%m-%d')), 1, {order.TotalAmount ?? 0}, {order.TotalAmount ?? 0}, 'PAID', 'CASH', CURDATE(), 1
+                FROM Subscription WHERE request_id={requestId} LIMIT 1
+                ON DUPLICATE KEY UPDATE total_amount=VALUES(total_amount), status='PAID', confirmed_by_provider=1");
             string receiptNumber = $"ORDER-{order.StartDate:yyyyMMdd}-{order.RequestId:D6}";
             _context.Notifications.Add(new Notification
             {

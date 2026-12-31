@@ -223,6 +223,18 @@ namespace fyp2.Controllers
                 return BadRequest(new { message = "Valid subscriptionId is required." });
             }
 
+            // Handshake step 1: jo raqam resident bhejta hai woh yahin fix hoti hai.
+            var current = await _context.Subscriptions.FirstOrDefaultAsync(row => row.SubscriptionId == subscriptionId);
+            if (current == null) return NotFound(new { message = "Subscription not found" });
+            if (current.PaymentRequestStatus == "PAID_PENDING_CONFIRMATION") return Ok(new { message = "Payment is already waiting for confirmation." });
+            decimal due = (await GetUnpaidSummaryPayment(subscriptionId))?.UnpaidAmount ?? 0m;
+            if (due <= 0m) return BadRequest(new { message = "There is no payment due." });
+            decimal sending = current.PaymentRequestedAmount > 0m ? (decimal)current.PaymentRequestedAmount : due;
+            DateTime sentAt = _context.Clock.Now;
+            await _context.Subscriptions.Where(row => row.SubscriptionId == subscriptionId).ExecuteUpdateAsync(u => u
+                .SetProperty(row => row.PaymentRequestedAmount, sending)
+                .SetProperty(row => row.PaymentRequestedAt, sentAt));
+            await _context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO Notification (user_id, title, message, type) SELECT p.user_id, 'Confirm cash payment', CONCAT('Resident sent Rs. ', {sending}, '. Confirm when received.'), 'PAYMENT' FROM Subscription s JOIN ServiceProvider p ON p.provider_id=s.provider_id WHERE s.subscription_id={subscriptionId}");
             int rows = await _context.Subscriptions
                 .Where(row => row.SubscriptionId == subscriptionId)
                 .ExecuteUpdateAsync(setters => setters
@@ -261,7 +273,15 @@ namespace fyp2.Controllers
 
             string action = body.TryGetProperty("action", out var actProp) ? (actProp.GetString() ?? "CONFIRM") : "CONFIRM";
 
+            // Handshake step 2: resident ke bheje baghair confirm nahi ho sakta.
+            if (!await _context.Subscriptions.AnyAsync(s => s.SubscriptionId == subscriptionId && s.PaymentRequestStatus == "PAID_PENDING_CONFIRMATION"))
+                return Conflict(new { message = "No payment is waiting for confirmation." });
             int rows = await ProviderConfirmPayment(subscriptionId, action);
+            if (rows > 0)
+            {
+                string result = action.ToUpperInvariant() is "CONFIRM" or "APPROVE" or "ACCEPT" ? "Payment confirmed by provider." : "Provider did not receive your payment. Please send again.";
+                await _context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO Notification (user_id, title, message, type) SELECT resident_id, 'Payment update', {result}, 'PAYMENT' FROM Subscription WHERE subscription_id={subscriptionId}");
+            }
             if (rows == 0)
             {
                 return BadRequest(new { message = "No pending payment or outstanding balance to confirm." });

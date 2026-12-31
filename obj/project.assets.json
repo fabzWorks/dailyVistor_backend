@@ -1162,11 +1162,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "/home/fasih/work/fabzWroks/FullStackProject/dailyVisitor/dailyVistor_backend/fyp2.csproj",
+      "projectUniqueName": "/home/fasih/Downloads/dailyVisitor_handshake (1)/dailyVisitor/dailyVistor_backend/fyp2.csproj",
       "projectName": "fyp2",
-      "projectPath": "/home/fasih/work/fabzWroks/FullStackProject/dailyVisitor/dailyVistor_backend/fyp2.csproj",
+      "projectPath": "/home/fasih/Downloads/dailyVisitor_handshake (1)/dailyVisitor/dailyVistor_backend/fyp2.csproj",
       "packagesPath": "/home/fasih/.nuget/packages/",
-      "outputPath": "/home/fasih/work/fabzWroks/FullStackProject/dailyVisitor/dailyVistor_backend/obj/",
+      "outputPath": "/home/fasih/Downloads/dailyVisitor_handshake (1)/dailyVisitor/dailyVistor_backend/obj/",
       "projectStyle": "PackageReference",
       "configFilePaths": [
         "/home/fasih/.nuget/NuGet/NuGet.Config"

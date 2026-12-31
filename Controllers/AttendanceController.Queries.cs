@@ -175,6 +175,9 @@ namespace fyp2.Controllers
             // Step 2: In a loop, look up resident name and attendance status
             foreach (var sub in subs)
             {
+                // Provider holiday: is din ki delivery inactive hai.
+                int holidaySubId = (int)sub.subscription_id;
+                if (await _context.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM ProviderHoliday h JOIN Subscription s ON s.provider_id=h.provider_id WHERE s.subscription_id={holidaySubId} AND {today} BETWEEN h.start_date AND h.end_date").SingleAsync() > 0) continue;
                 int subId = (int)sub.subscription_id;
                 int resId = (int)sub.resident_id;
                 int srvId = (int)sub.service_id;
@@ -346,6 +349,9 @@ namespace fyp2.Controllers
             // Step 2: Loop to look up provider name, email, contact, image, and attendance
             foreach (var sub in subs)
             {
+                // Provider holiday: is din ki delivery inactive hai.
+                int holidaySubId = (int)sub.subscription_id;
+                if (await _context.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM ProviderHoliday h JOIN Subscription s ON s.provider_id=h.provider_id WHERE s.subscription_id={holidaySubId} AND {targetDate} BETWEEN h.start_date AND h.end_date").SingleAsync() > 0) continue;
                 int subId = (int)sub.subscription_id;
                 int provId = (int)sub.provider_id;
                 int srvId = (int)sub.service_id;
