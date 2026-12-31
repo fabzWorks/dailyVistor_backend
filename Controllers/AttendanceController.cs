@@ -360,6 +360,14 @@ namespace fyp2.Controllers
         // 📌 HELPER: Parses time strings like "06:00:00", "07:00 AM", or "19:00" into TimeSpan
         // Visit time ko TimeSpan mein parhta hai.
         // Endpoint: Backend helper.
+        private async Task<HashSet<int>> GetAcceptedExtraServiceSubscriptionIds(DateTime date)
+        {
+            return await _context.ExtraServiceRequests
+                .Where(request => request.ServiceDate == date.Date && request.Status == "ACCEPTED")
+                .Select(request => request.SubscriptionId)
+                .ToHashSetAsync();
+        }
+
         public static TimeSpan? ParseSlotTime(string? timeStr)
         {
             if (string.IsNullOrWhiteSpace(timeStr))

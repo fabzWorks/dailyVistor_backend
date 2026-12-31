@@ -44,7 +44,7 @@ namespace fyp2.Controllers
                     .FirstOrDefaultAsync();
 
                 if (user == null)
-                    return NotFound("User nahi mila");
+                    return NotFound("User not found");
 
                 return Ok(user);
             }
@@ -66,13 +66,15 @@ namespace fyp2.Controllers
                         visitorName=u.UserName,
                         
                         usersubscription = _context.Subscriptions
-                            .Where(x => x.ProviderId == u.UserId)
+                            .Where(x => x.ProviderId == u.UserId) 
                              
                             .Select(a => new 
                             {   a.ResidentId,
-                            residentName=_context.Users.Where(r=>r.UserId==a.ResidentId).Select(x=>x.UserName).FirstOrDefault(),
-                               residentAddress=_context.Addresses.Where(r=>r.UserId==a.ResidentId).Select(x=>x.AddressLine).FirstOrDefault()
-                                
+                                residentName=_context.Users.Where(r=>r.UserId==a.ResidentId).Select(x=>x.UserName).FirstOrDefault(),
+                                residentAddress=_context.Addresses.Where(r=>r.UserId==a.ResidentId).Select(x=>x.AddressLine).FirstOrDefault(),
+                                residentLatitued=_context.Addresses.Where(r=>r.UserId==a.ResidentId).Select(x=>x.Latitude).FirstOrDefault(),
+                                residentLongitued=_context.Addresses.Where(r=>r.UserId==a.ResidentId).Select(x=>x.Longitude).FirstOrDefault()
+                                 
                              
 
                             })

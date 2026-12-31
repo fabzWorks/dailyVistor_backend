@@ -84,6 +84,7 @@ namespace fyp2.Controllers
                 await ProcessAttendanceTimeouts();
             }
             DateTime today = date?.Date ?? _clock.Today;
+            var acceptedExtraIds = await GetAcceptedExtraServiceSubscriptionIds(today);
 
             // Step 1: Get active subscriptions for this provider scheduled for today (respecting start date)
             var subs = ((IEnumerable<dynamic>)await _context.Subscriptions
@@ -115,7 +116,7 @@ namespace fyp2.Controllers
                     payment_requested_amount = row.PaymentRequestedAmount,
                     payment_requested_at = row.PaymentRequestedAt
                 })
-                .ToListAsync()).Where(s => IsScheduledForDate((string)(s.schedule ?? ""), today)).ToList();
+                .ToListAsync()).Where(s => IsScheduledForDate((string)(s.schedule ?? ""), today) || acceptedExtraIds.Contains((int)s.subscription_id)).ToList();
 
             int currentProvUserId = await _context.ServiceProviders
                 .Where(row => row.ProviderId == providerId)
@@ -168,7 +169,7 @@ namespace fyp2.Controllers
                 };
             IEnumerable<dynamic> delegatedSubs = await delegatedJobs.ToListAsync();
 
-            subs.AddRange(delegatedSubs.Where(s => IsScheduledForDate((string)(s.schedule ?? ""), today)));
+            subs.AddRange(delegatedSubs.Where(s => IsScheduledForDate((string)(s.schedule ?? ""), today) || acceptedExtraIds.Contains((int)s.subscription_id)));
 
             var result = new List<dynamic>();
 
@@ -309,6 +310,7 @@ namespace fyp2.Controllers
                 await ProcessAttendanceTimeouts();
             }
             DateTime targetDate = date?.Date ?? _clock.Today;
+            var acceptedExtraIds = await GetAcceptedExtraServiceSubscriptionIds(targetDate);
             var result = new List<dynamic>();
 
             // Step 1: Get active subscriptions for this resident scheduled for target date (respecting start date)
@@ -341,7 +343,7 @@ namespace fyp2.Controllers
                     payment_requested_amount = row.PaymentRequestedAmount,
                     payment_requested_at = row.PaymentRequestedAt
                 })
-                .ToListAsync()).Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate)).ToList();
+                .ToListAsync()).Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate) || acceptedExtraIds.Contains((int)s.subscription_id)).ToList();
 
             // Step 2: Loop to look up provider name, email, contact, image, and attendance
             foreach (var sub in subs)
@@ -508,7 +510,7 @@ namespace fyp2.Controllers
                         payment_requested_amount = row.PaymentRequestedAmount,
                         payment_requested_at = row.PaymentRequestedAt
                     })
-                    .ToListAsync()).Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate)).ToList();
+                    .ToListAsync()).Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate) || acceptedExtraIds.Contains((int)s.subscription_id)).ToList();
 
                 foreach (var nSub in neighborSubs)
                 {

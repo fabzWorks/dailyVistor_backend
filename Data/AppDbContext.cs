@@ -23,7 +23,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ClockRe
     public DbSet<OutOfStation> OutOfStationPeriods => Set<OutOfStation>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<RatingEntry> Ratings => Set<RatingEntry>();
+    public DbSet<SpecificRatingEntry> SpecificRatings => Set<SpecificRatingEntry>();
     public DbSet<AlternateInvitation> AlternateInvitations => Set<AlternateInvitation>();
+    public DbSet<ExtraServiceRequest> ExtraServiceRequests => Set<ExtraServiceRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -42,6 +44,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ClockRe
         modelBuilder.Entity<OutOfStation>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         modelBuilder.Entity<Payment>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         modelBuilder.Entity<RatingEntry>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        modelBuilder.Entity<SpecificRatingEntry>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        modelBuilder.Entity<SpecificRatingEntry>().HasIndex(e => new { e.SubscriptionId, e.ServiceDate }).IsUnique();
         modelBuilder.Entity<AlternateInvitation>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        modelBuilder.Entity<ExtraServiceRequest>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
     }
 }

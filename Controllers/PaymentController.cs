@@ -237,6 +237,9 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<dynamic?> GetOrCalculateMonthlyPayment(int subscriptionId, string billingMonth)
         {
+            DateTime? monthStart = DateTime.TryParseExact(billingMonth, "yyyy-MM", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var parsedMonth) ? new DateTime(parsedMonth.Year, parsedMonth.Month, 1) : null;
+            DateTime? nextMonth = monthStart?.AddMonths(1);
 
             // 1. Check if payment was already recorded and paid
 
@@ -257,9 +260,31 @@ namespace fyp2.Controllers
                     CreatedAt = row.CreatedAt
                 })
                 .FirstOrDefaultAsync();
+            decimal extraServiceAmount = 0m;
+            if (monthStart.HasValue)
+            {
+                extraServiceAmount = await _context.ExtraServiceRequests
+                    .Where(row => row.SubscriptionId == subscriptionId && row.Status == "ACCEPTED"
+                        && !row.IsPaid && row.ServiceDate >= monthStart.Value && row.ServiceDate < nextMonth!.Value)
+                    .SumAsync(row => (decimal?)row.TotalAmount) ?? 0m;
+            }
             if (existing != null)
             {
-                return existing;
+                return new
+                {
+                    PaymentId = (int)existing.PaymentId,
+                    SubscriptionId = (int)existing.SubscriptionId,
+                    BillingMonth = (string)existing.BillingMonth,
+                    PresentDays = (int)existing.PresentDays,
+                    DailyRate = (decimal)existing.DailyRate,
+                    TotalAmount = (decimal)existing.TotalAmount + extraServiceAmount,
+                    ExtraServiceAmount = extraServiceAmount,
+                    Status = (string)existing.Status,
+                    PaymentMethod = (string?)existing.PaymentMethod,
+                    PaymentDate = (DateTime?)existing.PaymentDate,
+                    ConfirmedByProvider = (bool)existing.ConfirmedByProvider,
+                    CreatedAt = (DateTime?)existing.CreatedAt
+                };
             }
 
             // 2. Step 1: Get the daily rate from Subscription table
@@ -279,7 +304,7 @@ namespace fyp2.Controllers
             }
 
             // 4. Step 3: Multiply in C#: Total = Present Days * Daily Rate
-            decimal totalAmount = presentDays * dailyRate;
+            decimal totalAmount = presentDays * dailyRate + extraServiceAmount;
 
             return new
             {
@@ -288,6 +313,7 @@ namespace fyp2.Controllers
                 PresentDays = presentDays,
                 DailyRate = dailyRate,
                 TotalAmount = totalAmount,
+                ExtraServiceAmount = extraServiceAmount,
                 Status = "PENDING",
                 PaymentMethod = "CASH",
                 ConfirmedByProvider = false
@@ -328,7 +354,10 @@ namespace fyp2.Controllers
             // Robust, contract-based billing: each attended day is billed at the contracted dailyRate.
             // Quantity is preserved in Attendance for display and delivery history, but avoids mixing
             // unit types (e.g. 1 visit vs 3 litres) into the daily price formula.
-            decimal grossUnpaid = unpaidDays * dailyRate;
+            decimal extraServiceDue = await _context.ExtraServiceRequests
+                .Where(row => row.SubscriptionId == subscriptionId && row.Status == "ACCEPTED" && !row.IsPaid)
+                .SumAsync(row => (decimal?)row.TotalAmount) ?? 0m;
+            decimal grossUnpaid = unpaidDays * dailyRate + extraServiceDue;
 
             // Step 2: Calculate unapplied credit only for payments within the active subscription period
             // (ignore historical pre-start_date settled monthly invoices so they never wipe current dues).
@@ -453,6 +482,13 @@ namespace fyp2.Controllers
                 await _context.SaveChangesAsync();
             }
 
+            if (amount >= totalUnpaidAmount)
+            {
+                await _context.ExtraServiceRequests
+                    .Where(row => row.SubscriptionId == subscriptionId && row.Status == "ACCEPTED" && !row.IsPaid)
+                    .ExecuteUpdateAsync(update => update.SetProperty(row => row.IsPaid, true));
+            }
+
             await transaction.CommitAsync();
             return updated > 0 ? 2 : 1;
         }
@@ -481,6 +517,21 @@ namespace fyp2.Controllers
                 .OrderBy(a => a.AttendanceDate)
                 .Select(a => new { attendance_date = a.AttendanceDate, status = a.Status, visit_status = a.VisitStatus, quantity = a.Quantity, notes = a.Notes })
                 .ToListAsync();
+
+            var extraRequests = await _context.ExtraServiceRequests
+                .Where(request => request.SubscriptionId == subscriptionId && request.Status == "ACCEPTED"
+                    && request.ServiceDate.Year == year && request.ServiceDate.Month == month)
+                .OrderBy(request => request.ServiceDate)
+                .ToListAsync();
+            var extraServiceDetails = extraRequests.Select(request => new
+            {
+                Date = request.ServiceDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                DisplayDate = request.ServiceDate.ToString("ddd, d MMM", CultureInfo.InvariantCulture),
+                Status = "Extra service accepted",
+                Items = ReadExtraServiceItems(request.ItemsJson),
+                TotalAmount = request.TotalAmount,
+                IsPaid = request.IsPaid
+            }).ToList();
 
             int presentDays = attRows.Count(r => ((string)(r.status ?? "")).ToUpperInvariant() == "PRESENT");
             int absentDays = attRows.Count(r => ((string)(r.status ?? "")).ToUpperInvariant() == "ABSENT");
@@ -519,7 +570,8 @@ namespace fyp2.Controllers
                     };
                 }).ToList();
 
-            decimal totalPayment = Math.Round(presentDays * dailyRate, 2);
+            decimal extraServiceTotal = extraRequests.Sum(request => request.TotalAmount);
+            decimal totalPayment = Math.Round(presentDays * dailyRate + extraServiceTotal, 2);
 
             return new
             {
@@ -532,6 +584,8 @@ namespace fyp2.Controllers
                 ProductCount = Math.Max(parsedProducts.Count, 1),
                 ProductTotals = productTotals,
                 DateWiseDetails = dateWiseDetails,
+                ExtraServiceDetails = extraServiceDetails,
+                ExtraServiceAmount = extraServiceTotal,
                 TotalPayment = totalPayment
             };
         }
@@ -547,10 +601,23 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<decimal> TotalPaid(int subscriptionId, string? startMonth)
         {
-            return await _context.Payments
+            decimal paidPayments = await _context.Payments
                 .Where(p => p.SubscriptionId == subscriptionId && p.Status == "PAID"
                     && (startMonth == null || string.Compare(p.BillingMonth, startMonth) >= 0))
                 .SumAsync(p => (decimal?)p.TotalAmount) ?? 0m;
+            DateTime? startDate = DateTime.TryParseExact(startMonth, "yyyy-MM", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var parsedStart) ? new DateTime(parsedStart.Year, parsedStart.Month, 1) : null;
+            decimal paidExtras = await _context.ExtraServiceRequests
+                .Where(request => request.SubscriptionId == subscriptionId && request.Status == "ACCEPTED" && request.IsPaid
+                    && (!startDate.HasValue || request.ServiceDate >= startDate.Value))
+                .SumAsync(request => (decimal?)request.TotalAmount) ?? 0m;
+            return Math.Max(0m, paidPayments - paidExtras);
+        }
+
+        private static IReadOnlyList<ExtraServiceRequestItem> ReadExtraServiceItems(string json)
+        {
+            try { return System.Text.Json.JsonSerializer.Deserialize<List<ExtraServiceRequestItem>>(json) ?? []; }
+            catch (System.Text.Json.JsonException) { return []; }
         }
     }
 }

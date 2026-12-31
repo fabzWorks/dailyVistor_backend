@@ -17,6 +17,7 @@ namespace fyp2.Controllers
         {
             DateTime targetDate = ResolveDateForWeekday(dayName);
             bool isToday = targetDate.Date == _clock.Today;
+            var acceptedExtraIds = await GetAcceptedExtraServiceSubscriptionIds(targetDate);
             if (isToday)
             {
                 await ProcessAttendanceTimeouts();
@@ -77,7 +78,7 @@ namespace fyp2.Controllers
                     payment_requested_at = row.PaymentRequestedAt
                 })
                 .ToListAsync())
-                .Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate))
+                .Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate) || acceptedExtraIds.Contains((int)s.subscription_id))
                 .Where(s => !isToday || s.start_date == null || Convert.ToDateTime(s.start_date).Date <= _clock.Today)
                 .ToList();
 
@@ -185,6 +186,7 @@ namespace fyp2.Controllers
         {
             DateTime targetDate = ResolveDateForWeekday(dayName);
             bool isToday = targetDate.Date == _clock.Today;
+            var acceptedExtraIds = await GetAcceptedExtraServiceSubscriptionIds(targetDate);
             if (isToday)
             {
                 await ProcessAttendanceTimeouts();
@@ -219,7 +221,7 @@ namespace fyp2.Controllers
                     payment_requested_at = row.PaymentRequestedAt
                 })
                 .ToListAsync())
-                .Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate))
+                .Where(s => IsScheduledForDate((string)(s.schedule ?? ""), targetDate) || acceptedExtraIds.Contains((int)s.subscription_id))
                 .Where(s => !isToday || s.start_date == null || Convert.ToDateTime(s.start_date).Date <= _clock.Today)
                 .ToList();
 
