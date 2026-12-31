@@ -88,7 +88,7 @@ public sealed class SpecificRatingController : ControllerBase
             ResidentUserId = request.ResidentUserId,
             ServiceDate = serviceDate,
             ServiceType = service,
-            Rating = Math.Round(scores.Average(), 1),
+            Rating = Math.Round(scores.Sum() / (decimal)scores.Count, 1),
             TimeRating = request.TimeRating,
             QualityRating = request.QualityRating,
             QuantityRating = request.QuantityRating,

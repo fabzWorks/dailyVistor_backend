@@ -121,6 +121,7 @@ namespace fyp2.Controllers
                 "ARRIVAL" => "ARRIVAL",
                 "COMPLETION" or "STATUS" => "COMPLETION",
                 "ALTERNATE" => "ALTERNATE",
+                "NEW_VISITOR" => "NEW_VISITOR",
                 "OUT_OF_STATION" or "OUTOFSTATION" => "OUT_OF_STATION",
                 "PAYMENT" => "PAYMENT",
                 _ => "VISIT"

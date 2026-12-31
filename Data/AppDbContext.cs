@@ -24,6 +24,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ClockRe
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<RatingEntry> Ratings => Set<RatingEntry>();
     public DbSet<SpecificRatingEntry> SpecificRatings => Set<SpecificRatingEntry>();
+    public DbSet<RecommendationEntry> Recommendations => Set<RecommendationEntry>();
     public DbSet<AlternateInvitation> AlternateInvitations => Set<AlternateInvitation>();
     public DbSet<ExtraServiceRequest> ExtraServiceRequests => Set<ExtraServiceRequest>();
 
@@ -46,6 +47,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ClockRe
         modelBuilder.Entity<RatingEntry>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         modelBuilder.Entity<SpecificRatingEntry>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         modelBuilder.Entity<SpecificRatingEntry>().HasIndex(e => new { e.SubscriptionId, e.ServiceDate }).IsUnique();
+        modelBuilder.Entity<RecommendationEntry>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         modelBuilder.Entity<AlternateInvitation>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         modelBuilder.Entity<ExtraServiceRequest>().Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
     }

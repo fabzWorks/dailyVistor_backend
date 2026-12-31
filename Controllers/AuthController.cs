@@ -88,10 +88,14 @@ namespace fyp2.Controllers
             // RELATED SEARCH ID: AUTH_SIGNUP
 
             // 4. Save optional initial address if coordinates sent
+            decimal? signupLatitude = null;
+            decimal? signupLongitude = null;
             if (body.TryGetProperty("latitude", out var latProp) && body.TryGetProperty("longitude", out var lonProp))
             {
                 decimal lat = latProp.GetDecimal();
                 decimal lon = lonProp.GetDecimal();
+                signupLatitude = lat;
+                signupLongitude = lon;
                 string country = GetString(body, "country");
                 string province = GetString(body, "province");
                 string city = GetString(body, "city");
@@ -114,6 +118,13 @@ namespace fyp2.Controllers
                     radius = radProp.GetInt32();
                 }
                 await _providerController.InsertServiceProvider(userId, radius, serviceId);
+
+                // Naye visitor ke service radius ke andar rehne wale residents ko persistent banner notification bhejta hai.
+                if (signupLatitude.HasValue && signupLongitude.HasValue && radius > 0)
+                {
+                    await NotifyResidentsAboutNewVisitor(
+                        userName, serviceId, radius, signupLatitude.Value, signupLongitude.Value);
+                }
             }
 
             // 6. Return response
@@ -128,6 +139,55 @@ namespace fyp2.Controllers
             });
         }
         // SEARCH ID: AUTH_SIGNUP
+
+        private async Task NotifyResidentsAboutNewVisitor(
+            string providerName, int serviceId, int radiusKm, decimal providerLatitude, decimal providerLongitude)
+        {
+            var residentIds = await _context.Users
+                .Where(user => user.Role.ToUpper() == "RESIDENT")
+                .Select(user => user.UserId)
+                .ToListAsync();
+            if (residentIds.Count == 0) return;
+
+            var residentAddresses = await _context.Addresses
+                .Where(address => residentIds.Contains(address.UserId))
+                .Select(address => new { address.UserId, address.Latitude, address.Longitude })
+                .ToListAsync();
+            var nearbyResidentIds = residentAddresses
+                .Where(address => DistanceKm(providerLatitude, providerLongitude, address.Latitude, address.Longitude) <= radiusKm)
+                .Select(address => address.UserId)
+                .Distinct()
+                .ToList();
+            if (nearbyResidentIds.Count == 0) return;
+
+            var serviceName = await _context.Services
+                .Where(service => service.ServiceId == serviceId)
+                .Select(service => service.Service)
+                .FirstOrDefaultAsync() ?? "delivery";
+            var message = $"{providerName} has joined your area as a {serviceName} visitor and is accepting service requests.";
+            var notifications = nearbyResidentIds.Select(residentId => new fyp2.Models.Notification
+            {
+                UserId = residentId,
+                Title = "New visitor in your area",
+                Message = message,
+                Type = "NEW_VISITOR"
+            });
+            _context.Notifications.AddRange(notifications);
+            await _context.SaveChangesAsync();
+        }
+
+        private static double DistanceKm(decimal latitude1, decimal longitude1, decimal latitude2, decimal longitude2)
+        {
+            const double earthRadiusKm = 6371.0;
+            static double ToRadians(double degrees) => degrees * Math.PI / 180.0;
+
+            var dLat = ToRadians((double)(latitude2 - latitude1));
+            var dLon = ToRadians((double)(longitude2 - longitude1));
+            var lat1 = ToRadians((double)latitude1);
+            var lat2 = ToRadians((double)latitude2);
+            var a = Math.Pow(Math.Sin(dLat / 2), 2) + Math.Cos(lat1) * Math.Cos(lat2) * Math.Pow(Math.Sin(dLon / 2), 2);
+            return earthRadiusKm * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+        }
 
         // 📥 INPUT: JSON body with email and password
         // SEARCH ID: AUTH_LOGIN

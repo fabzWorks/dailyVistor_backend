@@ -3,6 +3,7 @@
 using fyp2.Models;
 using fyp2.Data;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace fyp2.Controllers
 {
@@ -362,10 +363,11 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<HashSet<int>> GetAcceptedExtraServiceSubscriptionIds(DateTime date)
         {
-            return await _context.ExtraServiceRequests
+            var subscriptionIds = await _context.ExtraServiceRequests
                 .Where(request => request.ServiceDate == date.Date && request.Status == "ACCEPTED")
                 .Select(request => request.SubscriptionId)
-                .ToHashSetAsync();
+                .ToListAsync();
+            return subscriptionIds.ToHashSet();
         }
 
         public static TimeSpan? ParseSlotTime(string? timeStr)
