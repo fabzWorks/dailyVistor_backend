@@ -47,18 +47,28 @@ namespace fyp2.Controllers
                     : "Resident absent (no confirmation within 5 minutes)")
                 .SetProperty(row => row.Attendance.UpdatedAt, _clock.Now));
 
-            // 2. Provider Absence, Past-Day Backfill & Late Status Processing
-            // Business Rule:
-            // - PAST SCHEDULED DAYS (attendance_date < today): If a scheduled day passed with NO service
-            //   (either a PENDING row was left unfinished OR no row was ever created because nobody opened the app),
-            //   automatically mark it ABSENT (or OUT_OF_STATION if paused) so BOTH resident & provider calendars
-            //   accurately show every missed day with no blank gaps.
-            // - DURING TODAY: If the time slot has passed (nowTime > endTime), the provider is RUNNING LATE (DELAYED).
-            //   They can still arrive and deliver service throughout today, so today is NEVER marked ABSENT before midnight!
+            // Settle unfinished visits from past days. Today's delayed visits can still be completed.
 
             // 2a. Settle existing past PENDING rows as ABSENT when the day is over
+            var blockedLateVisits = _context.LateVisits.Where(period => period.Status != "ACTIVE");
             await _context.AttendanceRecords
-                .Where(row => row.AttendanceDate < today && row.Status == "PENDING" && new[] { "SCHEDULED", "UPCOMING", "NAVIGATING", "REQUESTED", "DELAYED" }.Contains(row.VisitStatus) && (row.IsSkipped == null || row.IsSkipped == false) && (targetSubscriptionId == null || row.SubscriptionId == targetSubscriptionId))
+                .Where(row => row.AttendanceDate < today
+                    && (row.Status == "PENDING" || (row.Status == "ABSENT" && row.VisitStatus == "DELAYED"))
+                    && blockedLateVisits.Any(period => period.SubscriptionId == row.SubscriptionId && period.StartDate == row.AttendanceDate)
+                    && (targetSubscriptionId == null || row.SubscriptionId == targetSubscriptionId))
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(row => row.Status, "OUT_OF_STATION")
+                    .SetProperty(row => row.VisitStatus, "PAUSED")
+                    .SetProperty(row => row.IsSkipped, true)
+                    .SetProperty(row => row.MarkedBy, "SYSTEM")
+                    .SetProperty(row => row.Notes, "Late delivery was not approved")
+                    .SetProperty(row => row.UpdatedAt, _context.Clock.Now));
+
+            await _context.AttendanceRecords
+                .Where(row => row.AttendanceDate < today
+                    && ((row.Status == "PENDING" && new[] { "SCHEDULED", "UPCOMING", "NAVIGATING", "REQUESTED", "APPROVED" }.Contains(row.VisitStatus))
+                        || ((row.Status == "PENDING" || row.Status == "ABSENT") && row.VisitStatus == "DELAYED"))
+                    && row.IsSkipped != true && (targetSubscriptionId == null || row.SubscriptionId == targetSubscriptionId))
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(row => row.Status, "ABSENT")
                     .SetProperty(row => row.VisitStatus, "MISSED_SLOT")
@@ -80,17 +90,16 @@ namespace fyp2.Controllers
                     visit_end_time = s.VisitEndTime,
                     status = s.Status,
                     resident_id = s.ResidentId,
-                    provider_id = s.ProviderId,
                     start_date = s.StartDate,
                     created_at = s.CreatedAt
                 })
                 .ToListAsync()).ToList();
 
+            var lateVisits = await LoadLateVisitsOn(today);
             foreach (var sub in activeSubs)
             {
                 int subId = (int)sub.subscription_id;
                 int residentId = (int)sub.resident_id;
-                int providerId = (int)sub.provider_id;
                 string? sched = (string?)sub.schedule;
                 string? endTimeStr = (string?)sub.visit_end_time;
                 string? startTimeStr = (string?)sub.visit_time;
@@ -116,14 +125,13 @@ namespace fyp2.Controllers
                         .ToListAsync();
                     var existingDates = new HashSet<DateTime>(existingDateRows.Select(d => d.Date));
 
-                    // Load any PAUSE out-of-station windows covering this subscription (resident or provider)
+                    // Only a resident pause excuses the missed delivery from attendance.
                     var pauseRanges = await _context.OutOfStationPeriods
-                        .Where(o => o.Action == "PAUSE" && o.Status == "ACTIVE"
+                        .Where(o => ((o.Action == "PAUSE" && (o.Status == "ACTIVE" || o.Status == "EXPIRED"))
+                            || (o.Action == "LATE" && (o.Status == "PENDING" || o.Status == "DECLINED")))
                             && (o.SubscriptionId == null || o.SubscriptionId == subId)
                             && o.EndDate >= backfillStart && o.StartDate < today
-                            && ((o.UserId == residentId && (o.UserRole == null || o.UserRole == "RESIDENT"))
-                                || (o.UserRole == "PROVIDER" && _context.ServiceProviders
-                                    .Any(p => p.ProviderId == providerId && p.UserId == o.UserId))))
+                            && o.UserId == residentId && (o.UserRole == null || o.UserRole == "RESIDENT"))
                         .Select(o => new { o.StartDate, o.EndDate })
                         .ToListAsync();
 
@@ -155,7 +163,8 @@ namespace fyp2.Controllers
                 }
 
                 // 2b-(ii). Today's slot check (Running Late / DELAYED if past time slot)
-                if (!IsScheduledForDate(sched, today))
+                var lateVisit = lateVisits.GetValueOrDefault(subId);
+                if (!IsScheduledForDate(sched, today) || lateVisit is { Status: not "ACTIVE" })
                 {
                     continue;
                 }
@@ -185,49 +194,32 @@ namespace fyp2.Controllers
                     continue;
                 }
 
-                var endTime = ParseSlotTime(endTimeStr);
-                var startTime = ParseSlotTime(startTimeStr);
+                var endTime = lateVisit?.LateVisitTo ?? ParseSlotTime(endTimeStr);
+                var startTime = lateVisit?.LateVisitFrom ?? ParseSlotTime(startTimeStr);
                 TimeSpan threshold = endTime ?? startTime ?? new TimeSpan(23, 59, 59);
 
-                // If current time has passed the end of the scheduled visit slot, flag as DELAYED (Running Late), NOT Absent!
+                // Keep the visit open for delivery while counting a missed slot as absent.
                 if (nowTime > threshold)
                 {
-                    var att = (dynamic?)await _context.AttendanceRecords
-                        .Where(row => row.SubscriptionId == subId && row.AttendanceDate == today)
-                        .Select(row => new { attendance_id = row.AttendanceId, status = row.Status, visit_status = row.VisitStatus, is_skipped = row.IsSkipped })
-                        .FirstOrDefaultAsync();
+                    var attendance = AttendanceOn(subId, today);
+                    const string delayedNotes = "Scheduled slot passed (Running Late)";
+                    var updated = await attendance
+                        .Where(row => row.Status == "PENDING" && row.IsSkipped != true
+                            && new[] { "SCHEDULED", "UPCOMING", "REQUESTED", "NAVIGATING", "APPROVED", "DELAYED" }.Contains(row.VisitStatus))
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(row => row.Status, "ABSENT")
+                            .SetProperty(row => row.VisitStatus, "DELAYED")
+                            .SetProperty(row => row.Notes, row => row.Notes ?? delayedNotes)
+                            .SetProperty(row => row.UpdatedAt, _context.Clock.Now));
 
-                    if (att == null)
+                    if (updated == 0 && !await attendance.AnyAsync())
                     {
-                        // Provider has not arrived yet for today's slot: mark DELAYED (Running Late), keeping PENDING so they can still arrive
                         await TryInsertAttendance(new Attendance
                         {
-                            SubscriptionId = subId, AttendanceDate = today, Status = "PENDING",
-                            VisitStatus = "DELAYED", Notes = "Scheduled slot passed (Running Late)",
+                            SubscriptionId = subId, AttendanceDate = today, Status = "ABSENT",
+                            VisitStatus = "DELAYED", Notes = delayedNotes,
                             MarkedBy = "SYSTEM"
                         });
-                    }
-                    else
-                    {
-                        string curVisit = (string)(att.visit_status ?? "SCHEDULED");
-                        string curStatus = (string)(att.status ?? "PENDING");
-                        int isSkipped = 0;
-                        try { if (att.is_skipped != null)
-                        {
-                            isSkipped = Convert.ToInt32(att.is_skipped);
-                        } } catch {}
-
-                        if (isSkipped == 0 && curStatus == "PENDING" &&
-                            (curVisit == "SCHEDULED" || curVisit == "UPCOMING" || curVisit == "REQUESTED"))
-                        {
-                            int attId = (int)att.attendance_id;
-                            await _context.AttendanceRecords
-                                .Where(row => row.AttendanceId == attId && row.Status == "PENDING" && new[] { "SCHEDULED", "UPCOMING", "REQUESTED" }.Contains(row.VisitStatus) && !(row.IsSkipped ?? false))
-                                .ExecuteUpdateAsync(setters => setters
-                                    .SetProperty(row => row.VisitStatus, "DELAYED")
-                                    .SetProperty(row => row.Notes, "Scheduled slot passed (Running Late)")
-                                    .SetProperty(row => row.UpdatedAt, _context.Clock.Now));
-                        }
                     }
                 }
             }

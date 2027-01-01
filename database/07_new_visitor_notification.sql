@@ -8,5 +8,6 @@ ALTER TABLE `Notification`
     'ALTERNATE',
     'OUT_OF_STATION',
     'PAYMENT',
-    'NEW_VISITOR'
+    'NEW_VISITOR',
+    'TOP_RATED_VISITOR'
   ) NOT NULL DEFAULT 'VISIT';

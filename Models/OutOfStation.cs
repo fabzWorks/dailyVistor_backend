@@ -28,6 +28,12 @@ public sealed class OutOfStation
     [Column("action")]
     public string Action { get; set; } = "PAUSE";
 
+    [Column("late_visit_from", TypeName = "time")]
+    public TimeSpan? LateVisitFrom { get; set; }
+
+    [Column("late_visit_to", TypeName = "time")]
+    public TimeSpan? LateVisitTo { get; set; }
+
     [Column("alternate_id")]
     public int? AlternateId { get; set; }
 

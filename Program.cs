@@ -18,6 +18,7 @@ using fyp2.Data;
 using fyp2.Controllers;
 using Microsoft.OpenApi.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection;
 
 // Ye file backend ko start karti hai.
 // =====================================================
@@ -31,6 +32,27 @@ using Microsoft.EntityFrameworkCore;
 // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
 // =====================================================
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration["Authentication:KeyDirectory"] is { Length: > 0 } keyDirectory)
+    builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+
+builder.Services.AddAuthentication(AdvertisementPackageController.SessionScheme)
+    .AddCookie(AdvertisementPackageController.SessionScheme, options =>
+    {
+        options.Cookie.Name = "DailyVisitorAccount";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Events.OnRedirectToLogin = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+    });
+builder.Services.AddAuthorization();
 // =====================================================
 // END TASK: VAR BUILDER WEB APPLICATION CREATE BUILDER ARGS
 // SEARCH ID: BACKEND_PROGRAM_VAR_BUILDER_WEB_APPLICATION_CREATE_BUILDER_ARGS
@@ -206,6 +228,8 @@ builder.Services.AddScoped<AttendanceController>();
 builder.Services.AddScoped<NotificationController>();
 builder.Services.AddScoped<PaymentController>();
 builder.Services.AddScoped<ServiceProviderController>();
+builder.Services.AddScoped<SubscriptionController>();
+builder.Services.AddHostedService<SubscriptionCancellationWorker>();
 builder.Services.AddScoped<UserController>();
 
 var app = builder.Build();
@@ -256,6 +280,8 @@ app.UseSwaggerUI();
 // MODIFICATION GUIDE: Isi function/section ke caller aur return shape dekho. Nayi condition add ho to existing inputs aur empty/error cases bhi check karo.
 // =====================================================
 app.UseCors("AllowAll");
+app.UseAuthentication();
+app.UseAuthorization();
 // =====================================================
 // END TASK: APP USE CORS ALLOW ALL
 // SEARCH ID: BACKEND_PROGRAM_APP_USE_CORS_ALLOW_ALL

@@ -47,4 +47,16 @@ public sealed class UserProfile
     [Column("created_at")]
     [JsonPropertyName("created_at")]
     public DateTime? CreatedAt { get; set; }
+
+    [Column("visitor_departure_at", TypeName = "datetime")]
+    [JsonIgnore]
+    public DateTime? VisitorDepartureAt { get; set; }
+
+    [Column("visitor_closed_at", TypeName = "datetime")]
+    [JsonIgnore]
+    public DateTime? VisitorClosedAt { get; set; }
+
+    [Column("visitor_replacement_provider_id")]
+    [JsonIgnore]
+    public int? VisitorReplacementProviderId { get; set; }
 }

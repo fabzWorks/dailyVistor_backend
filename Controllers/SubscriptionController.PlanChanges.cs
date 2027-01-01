@@ -13,6 +13,8 @@ namespace fyp2.Controllers
         private async Task<int> InsertSubscription(int? requestId, int residentId, int providerId, int serviceId, string productDetails, string schedule, string visitTime, string visitEndTime, decimal dailyRate)
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
+            if (await _context.LockBookableProvider(providerId) == 0) return 0;
+
             var subscription = new Subscription
             {
                 RequestId = requestId,
@@ -132,9 +134,11 @@ namespace fyp2.Controllers
         private async Task<int> CancelSubscription(int subscriptionId)
         {
             return await _context.Subscriptions
-                .Where(row => row.SubscriptionId == subscriptionId)
+                .Where(row => row.SubscriptionId == subscriptionId && row.Status != "CANCELLED")
                 .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(row => row.Status, "CANCELLED"));
+                    .SetProperty(row => row.Status, "CANCELLED")
+                    .SetProperty(row => row.CancellationEffectiveAt, (DateTime?)null)
+                    .SetProperty(row => row.CancellationReplacementProviderId, (int?)null));
         }
     }
 }

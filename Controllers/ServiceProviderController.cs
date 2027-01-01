@@ -56,6 +56,7 @@ namespace fyp2.Controllers
             var providers = await ProviderProfiles()
                 .OrderBy(provider => provider.ProviderId)
                 .ToListAsync();
+            await ProviderRatingHelper.ApplyToAsync(_context, providers);
             return Ok(providers);
         }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_GET_ALL
@@ -74,6 +75,7 @@ namespace fyp2.Controllers
             {
                 return NotFound(new { message = $"Provider with ID {id} not found" });
             }
+            await ProviderRatingHelper.ApplyToAsync(_context, new[] { provider });
             return Ok(provider);
         }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_GET_BY_ID
@@ -92,6 +94,7 @@ namespace fyp2.Controllers
             {
                 return NotFound(new { message = $"Provider for User ID {userId} not found" });
             }
+            await ProviderRatingHelper.ApplyToAsync(_context, new[] { provider });
             return Ok(provider);
         }
         // SEARCH ID: PROFILE_LOAD
@@ -107,6 +110,7 @@ namespace fyp2.Controllers
             var providers = await ProviderProfiles()
                 .Where(provider => provider.ServiceId == serviceId)
                 .ToListAsync();
+            await ProviderRatingHelper.ApplyToAsync(_context, providers);
             return Ok(providers);
         }
         // SEARCH ID: BACKEND_SERVICE_PROVIDER_CONTROLLER_SERVICE_PROVIDER_CONTROLLER_GET_BY_SERVICE_ID
@@ -548,21 +552,9 @@ namespace fyp2.Controllers
             }
 
             // 4. Recalculate average rating
-            decimal average = await _context.Ratings.Where(r => r.ProviderId == providerId)
-                .AverageAsync(r => (decimal?)r.Rating) ?? 0m;
-            decimal newAvg = Math.Round(average, 1, MidpointRounding.AwayFromZero);
-            if (newAvg <= 0)
-            {
-                newAvg = rating;
-            }
-
-            // 5. Update provider rating
-            await _context.ServiceProviders
-                .Where(row => row.ProviderId == providerId)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(row => row.Rating, newAvg));
-
-            return newAvg;
+            // 4. Keep the profile average in sync across overall and per-delivery ratings.
+            var summary = await ProviderRatingHelper.RecalculateAsync(_context, providerId);
+            return summary.AverageRating;
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Enforces main-service lock when provider has active

@@ -111,6 +111,8 @@ namespace fyp2.Controllers
             // SEARCH ID: REQUEST_SERVICE_ACCEPT_TRANSACTION
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
             await using var tx = await _context.Database.BeginTransactionAsync();
+            if (await _context.LockBookableProvider(provId) == 0)
+                return Conflict(new { message = "This visitor is no longer taking subscriptions." });
             // SEARCH ID: REQUEST_SERVICE_ACCEPT_TRANSACTION
             // RELATED SEARCH ID: REQUEST_SERVICE_ACCEPT
 

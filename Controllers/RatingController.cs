@@ -51,8 +51,15 @@ namespace fyp2.Controllers
 
             _context.Ratings.Add(rating);
             await _context.SaveChangesAsync();
-
-            return Created($"/api/rating/{rating.RatingId}", rating);
+            var providerSummary = await ProviderRatingHelper.RecalculateAsync(_context, request.ProviderId);
+            return Created($"/api/rating/{rating.RatingId}", new
+            {
+                rating.RatingId,
+                rating.ProviderId,
+                rating.Rating,
+                AverageRating = providerSummary.AverageRating,
+                RatingCount = providerSummary.RatingCount
+            });
         }
     }
 }

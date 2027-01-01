@@ -25,6 +25,9 @@ public sealed class RecommendationEntry
     [Column("message")]
     public string? Message { get; set; }
 
+    [Column("service_start_on", TypeName = "date")]
+    public DateTime? ServiceStartOn { get; set; }
+
     [Column("created_at")]
     public DateTime? CreatedAt { get; set; }
 }

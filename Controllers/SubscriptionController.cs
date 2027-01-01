@@ -81,6 +81,7 @@ namespace fyp2.Controllers
                 subscription.DailyRate,
                 StartDate = subscription.StartDate.ToString("yyyy-MM-dd"),
                 subscription.Status,
+                subscription.CancellationEffectiveAt,
                 subscription.CreatedAt
             });
         }
@@ -140,6 +141,8 @@ namespace fyp2.Controllers
             );
 
             // 3. Return response
+            if (subId == 0) return Conflict(new { message = "This visitor is no longer taking subscriptions." });
+
             return Ok(new { message = "Subscription activated successfully!", subscriptionId = subId });
         }
         // SEARCH ID: BACKEND_SUBSCRIPTION_CONTROLLER_SUBSCRIPTION_CONTROLLER_CREATE
@@ -200,26 +203,15 @@ namespace fyp2.Controllers
                 return NotFound(new { message = "Subscription not found." });
             }
 
-            var resident = await GetResidentContact(subscription.ResidentId);
-            string residentName = resident != null ? resident.UserName : "Resident";
-            string serviceName = await GetServiceName(subscription.ServiceId) ?? "Service";
-            int? providerUserId = await _context.ServiceProviders
-                .Where(p => p.ProviderId == subscription.ProviderId)
-                .Select(p => (int?)p.UserId)
-                .FirstOrDefaultAsync();
-
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             int rows = await CancelSubscription(id);
             if (rows == 0)
             {
                 return NotFound(new { message = "Subscription not found." });
             }
 
-            await _notifController.InsertNotification(subscription.ResidentId, "Subscription Cancelled", $"Your subscription for {serviceName} has been cancelled. All dues were settled.", "VISIT");
-
-            if (providerUserId.HasValue && providerUserId.Value > 0)
-            {
-                await _notifController.InsertNotification(providerUserId.Value, "Subscription Cancelled", $"The subscription for {serviceName} with resident {residentName} has been cancelled.", "VISIT");
-            }
+            await NotifyCancellationCompleted(subscription);
+            await transaction.CommitAsync();
 
             return Ok(new { message = "Subscription cancelled successfully. All cards will be removed." });
         }
@@ -408,6 +400,7 @@ namespace fyp2.Controllers
                 .Where(row => row.ResidentId == residentId && row.Status.ToUpper() != "CANCELLED")
                 .OrderByDescending(row => row.SubscriptionId)
                 .ToListAsync();
+            var ratingSummaries = await ProviderRatingHelper.GetSummariesAsync(_context);
 
             // STEP 2: In a simple loop, fetch provider and attendance details
             foreach (var sub in ownSubs)
@@ -459,6 +452,7 @@ namespace fyp2.Controllers
                     DailyRate = sub.DailyRate,
                     StartDate = sub.StartDate.ToString("yyyy-MM-dd"),
                     Status = sub.Status,
+                    sub.CancellationEffectiveAt,
                     CreatedAt = sub.CreatedAt,
                     PendingProductDetails = sub.PendingProductDetails,
                     PendingDailyRate = sub.PendingDailyRate,
@@ -469,7 +463,8 @@ namespace fyp2.Controllers
                     PaymentRequestStatus = sub.PaymentRequestStatus ?? "NONE",
                     PaymentRequestedAmount = sub.PaymentRequestedAmount ?? 0.00m,
                     PaymentRequestedAt = sub.PaymentRequestedAt,
-                    ProviderRating = provUser != null ? provUser.ProviderRating : 4.8m,
+                    ProviderRating = ratingSummaries.GetValueOrDefault(provId)?.AverageRating ?? 0m,
+                    ProviderRatingCount = ratingSummaries.GetValueOrDefault(provId)?.RatingCount ?? 0,
                     ProviderIsOutOfStation = provOos != null ? 1 : 0,
                     ProviderOosAction = provOos != null ? provOos.OosAction : null,
                     ProviderAlternateName = provOos != null ? provOos.AlternateName : null,
@@ -560,7 +555,8 @@ namespace fyp2.Controllers
                         PaymentRequestStatus = nSub.PaymentRequestStatus ?? "NONE",
                         PaymentRequestedAmount = nSub.PaymentRequestedAmount ?? 0.00m,
                         PaymentRequestedAt = nSub.PaymentRequestedAt,
-                        ProviderRating = provUser != null ? provUser.ProviderRating : 4.8m,
+                        ProviderRating = ratingSummaries.GetValueOrDefault(nProvId)?.AverageRating ?? 0m,
+                        ProviderRatingCount = ratingSummaries.GetValueOrDefault(nProvId)?.RatingCount ?? 0,
                         ProviderIsOutOfStation = 0,
                         ProviderOosAction = (string?)null,
                         ProviderAlternateName = (string?)null,

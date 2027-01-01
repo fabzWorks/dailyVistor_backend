@@ -75,6 +75,10 @@ namespace fyp2.Controllers
                     providerId = actualProvId;
                 }
 
+                await using var transaction = await _context.Database.BeginTransactionAsync();
+                if (await _context.LockBookableProvider(providerId) == 0)
+                    return Conflict(new { message = "This visitor is no longer taking subscriptions." });
+
                 // STEP 3: FIND SERVICE ID (FROM PROVIDER OR SERVICE NAME)
                 int provServiceId = await _context.ServiceProviders
                     .Where(row => row.ProviderId == providerId)
@@ -107,6 +111,33 @@ namespace fyp2.Controllers
 
                 // STEP 4: PARSE START DATE, DAYS, AND DELIVERY TIME WINDOW
                 string startDate = ReadDate(body, "startDate", "StartDate");
+                DateTime requestedStartDate = DateTime.ParseExact(startDate, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                int recommendationId = ReadInt(body, "recommendationId", "RecommendationId");
+                if (recommendationId > 0)
+                {
+                    var recommendation = await _context.Recommendations.AsNoTracking()
+                        .FirstOrDefaultAsync(r => r.RecommendationId == recommendationId
+                            && r.RecipientUserId == residentId && r.ProviderId == providerId);
+                    if (recommendation == null) return BadRequest(new { message = "This recommendation is unavailable for the selected visitor." });
+                    if (recommendation.ServiceStartOn > requestedStartDate)
+                        return BadRequest(new { message = $"Choose a service start date on or after {recommendation.ServiceStartOn:dd MMM yyyy}." });
+                }
+                int adId = ReadInt(body, "advertisementNotificationId", "AdvertisementNotificationId");
+                if (adId > 0)
+                {
+                    bool canBookAd = await _context.Notifications.AnyAsync(n => n.NotificationId == adId
+                        && n.UserId == residentId && n.ProviderId == providerId
+                        && (n.Type == RatingAdvertisementController.NotificationType
+                            || (n.Type == SimpleAdvertisementController.NotificationType
+                                && _context.ServiceProviders.Any(p => p.ProviderId == providerId && p.SimpleAdActive))));
+                    if (!canBookAd) return Conflict(new { message = "This ad is no longer available." });
+
+                    bool alreadyBooked = await _context.ServiceRequests.AnyAsync(r => r.ResidentId == residentId
+                        && r.ProviderId == providerId && r.Status == "PENDING")
+                        || await _context.Subscriptions.AnyAsync(s => s.ResidentId == residentId && s.ProviderId == providerId
+                            && (s.Status == "ACTIVE" || s.Status == "PAUSED"));
+                    if (alreadyBooked) return Conflict(new { message = "You already have a pending request or subscription with this visitor." });
+                }
                 string selectedDays = ReadDaysList(body, "selectedDays", "SelectedDays");
                 string fromTime = NormalizeTimeTo24Hour(ReadString(body, "fromTime", "FromTime"), "06:00:00");
                 string toTime = NormalizeTimeTo24Hour(ReadString(body, "toTime", "ToTime"), "11:00:00");
@@ -121,7 +152,7 @@ namespace fyp2.Controllers
                     ResidentId = residentId,
                     ProviderId = providerId,
                     ServiceId = serviceId,
-                    StartDate = DateTime.ParseExact(startDate, "yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    StartDate = requestedStartDate,
                     SelectedDays = selectedDays,
                     FromTime = TimeSpan.Parse(fromTime, CultureInfo.InvariantCulture),
                     ToTime = TimeSpan.Parse(toTime, CultureInfo.InvariantCulture),
@@ -129,49 +160,26 @@ namespace fyp2.Controllers
                     Notes = safeNotes
                 };
                 _context.ServiceRequests.Add(request);
-                await _context.SaveChangesAsync();
-                int requestId = request.RequestId;
-
                 // STEP 6: SEND IN-APP NOTIFICATION TO THE PROVIDER
-                try
+                int providerUserId = await _context.ServiceProviders.Where(p => p.ProviderId == providerId)
+                    .Select(p => p.UserId).SingleAsync();
+                string residentName = await _context.Users.Where(u => u.UserId == residentId)
+                    .Select(u => u.UserName).FirstOrDefaultAsync() ?? "Resident";
+                _context.Notifications.Add(new Notification
                 {
-                    int? provUserId = await _context.ServiceProviders
-                        .Where(row => row.ProviderId == providerId)
-                        .Select(row => (int?)row.UserId)
-                        .FirstOrDefaultAsync();
-                    if (provUserId.HasValue)
-                    {
-                        string resName = await _context.Users
-                            .Where(row => row.UserId == residentId)
-                            .Select(row => row.UserName)
-                            .FirstOrDefaultAsync() ?? "Resident";
-
-                        var notification = new Notification
-
-                        {
-
-                            UserId = provUserId.Value,
-
-                            Title = "New Service Request",
-
-                            Message = $"{resName} sent a subscription request starting on {startDate}.",
-
-                            Type = "REQUEST"
-
-                        };
-
-                        _context.Notifications.Add(notification);
-
-                        await _context.SaveChangesAsync();
-                    }
-                }
-                catch { }
+                    UserId = providerUserId,
+                    Title = "New Service Request",
+                    Message = $"{residentName} sent a subscription request starting on {startDate}.",
+                    Type = "REQUEST",
+                });
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
 
                 // STEP 7: RETURN SUCCESS RESPONSE
                 return StatusCode(201, new
                 {
                     message = "Service request sent successfully",
-                    requestId = requestId,
+                    requestId = request.RequestId,
                     status = "PENDING"
                 });
             }
@@ -394,6 +402,7 @@ namespace fyp2.Controllers
                 .Select(row => row.UserName)
                 .FirstOrDefaultAsync() ?? "Service Provider";
 
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             // Mark request as REJECTED atomically (only if still PENDING)
             int rowsRejected = await _context.ServiceRequests
                 .Where(row => row.RequestId == requestId && row.Status == "PENDING")
@@ -414,6 +423,7 @@ namespace fyp2.Controllers
             };
             _context.Notifications.Add(notification);
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             return Ok(new { message = "Request rejected." });
         }

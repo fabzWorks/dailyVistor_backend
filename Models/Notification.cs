@@ -20,6 +20,15 @@ public sealed class Notification
     [Column("type")]
     public string Type { get; set; } = string.Empty;
 
+    [Column("recommendation_id")]
+    public int? RecommendationId { get; set; }
+
+    [Column("provider_id")]
+    public int? ProviderId { get; set; }
+
+    [Column("split_service_id")]
+    public int? SplitServiceId { get; set; }
+
     [Column("is_read")]
     public bool IsRead { get; set; }
 

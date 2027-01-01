@@ -21,12 +21,28 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ClockRe
     public DbSet<Attendance> AttendanceRecords => Set<Attendance>();
     public DbSet<Alternate> Alternates => Set<Alternate>();
     public DbSet<OutOfStation> OutOfStationPeriods => Set<OutOfStation>();
+    public DbSet<SplitService> SplitServices => Set<SplitService>();
+    internal IQueryable<OutOfStation> LateVisits =>
+        OutOfStationPeriods.Where(period => period.Action == "LATE" && period.Status != "CANCELLED");
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<RatingEntry> Ratings => Set<RatingEntry>();
     public DbSet<SpecificRatingEntry> SpecificRatings => Set<SpecificRatingEntry>();
     public DbSet<RecommendationEntry> Recommendations => Set<RecommendationEntry>();
     public DbSet<AlternateInvitation> AlternateInvitations => Set<AlternateInvitation>();
     public DbSet<ExtraServiceRequest> ExtraServiceRequests => Set<ExtraServiceRequest>();
+    public DbSet<AdvertisementPackagePurchase> AdvertisementPackagePurchases => Set<AdvertisementPackagePurchase>();
+    public DbSet<AdvertisementImpression> AdvertisementImpressions => Set<AdvertisementImpression>();
+
+    internal IQueryable<ServiceProviderProfile> BookableProviders =>
+        ServiceProviders.Where(provider => Users.Any(user => user.UserId == provider.UserId && user.VisitorDepartureAt == null));
+
+    internal IQueryable<Address> LatestAddresses =>
+        Addresses.Where(address => address.AddressId == Addresses.Where(a => a.UserId == address.UserId).Max(a => a.AddressId));
+
+    internal Task<int> LockBookableProvider(int providerId) =>
+        Users.Where(user => user.VisitorDepartureAt == null
+                && ServiceProviders.Any(provider => provider.ProviderId == providerId && provider.UserId == user.UserId))
+            .ExecuteUpdateAsync(update => update.SetProperty(user => user.VisitorDepartureAt, user => user.VisitorDepartureAt));
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

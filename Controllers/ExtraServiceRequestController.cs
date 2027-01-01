@@ -54,30 +54,51 @@ public sealed class ExtraServiceRequestController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateExtraServiceRequest input)
+    public Task<IActionResult> Create([FromBody] CreateExtraServiceRequest input) => CreateRequest(input, nextDayMilk: false);
+
+    [HttpPost("next-day-milk")]
+    public Task<IActionResult> CreateNextDayMilk([FromBody] CreateExtraServiceRequest input) => CreateRequest(input, nextDayMilk: true);
+
+    private async Task<IActionResult> CreateRequest(CreateExtraServiceRequest input, bool nextDayMilk)
     {
         if (input.ResidentId <= 0 || input.SubscriptionId <= 0 || input.Items is not { Count: > 0 })
             return BadRequest(new { message = "Select at least one product for an active service." });
 
-        var subscription = await _context.Subscriptions.FirstOrDefaultAsync(row => row.SubscriptionId == input.SubscriptionId);
-        if (subscription == null || subscription.ResidentId != input.ResidentId || !string.Equals(subscription.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+        await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+        var subscriptionQuery = _context.Subscriptions.Where(row => row.SubscriptionId == input.SubscriptionId
+            && row.ResidentId == input.ResidentId && row.Status == "ACTIVE");
+        if (await subscriptionQuery.ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, row => row.Status)) == 0)
             return BadRequest(new { message = "Active resident subscription not found." });
+        var subscription = await subscriptionQuery.SingleAsync();
 
         DateTime serviceDate = input.ServiceDate.Date;
         if (serviceDate < _clock.Today || subscription.StartDate.Date > serviceDate)
             return BadRequest(new { message = "Extra service date must be today or a future date after this subscription starts." });
 
+        DeliveryRecipient? recipient = null;
+        if (nextDayMilk)
+        {
+            if (serviceDate != _clock.Today.AddDays(1))
+                return BadRequest(new { message = "Request extra milk one calendar day before delivery." });
+            if (!await _context.Services.AnyAsync(row => row.ServiceId == subscription.ServiceId && row.Service == "Milk Delivery"))
+                return BadRequest(new { message = "Select an active Milk Delivery subscription." });
+            recipient = await FindRecipient(subscription, input.NeighbourId);
+            if (recipient == null)
+                return BadRequest(new { message = "Choose a saved neighbour with a delivery address, or add an address for yourself." });
+        }
+
         var cutoff = DeliveryCutoff(serviceDate, subscription.VisitTime);
         if (cutoff.HasValue && _clock.Now >= cutoff.Value)
             return BadRequest(new { message = "Extra service requests close 30 minutes before delivery." });
 
-        var attendance = await _context.AttendanceRecords.FirstOrDefaultAsync(row =>
-            row.SubscriptionId == input.SubscriptionId && row.AttendanceDate == serviceDate);
-        if (attendance?.Status == "OUT_OF_STATION" || attendance?.VisitStatus is "ARRIVED" or "COMPLETED")
+        if (!nextDayMilk && await _context.AttendanceRecords.AnyAsync(row =>
+            row.SubscriptionId == input.SubscriptionId && row.AttendanceDate == serviceDate
+            && (row.Status == "OUT_OF_STATION" || row.VisitStatus == "ARRIVED" || row.VisitStatus == "COMPLETED")))
             return BadRequest(new { message = "This delivery has already started or is out of station." });
 
         bool pendingExists = await _context.ExtraServiceRequests.AnyAsync(row =>
-            row.SubscriptionId == input.SubscriptionId && row.ServiceDate == serviceDate && row.Status == "PENDING");
+            row.SubscriptionId == input.SubscriptionId && row.ServiceDate == serviceDate && row.Status == "PENDING"
+            && (row.RecipientName != null) == nextDayMilk);
         if (pendingExists)
             return Conflict(new { message = "An extra service request is already waiting for the visitor." });
 
@@ -94,6 +115,8 @@ public sealed class ExtraServiceRequestController : ControllerBase
             .ToListAsync();
         if (catalog.Count != requestedIds.Length)
             return BadRequest(new { message = "One or more products are not offered by this visitor for the subscribed service." });
+        if (nextDayMilk && catalog.Any(product => !product.ProductName.Contains("milk", StringComparison.OrdinalIgnoreCase)))
+            return BadRequest(new { message = "Choose milk products for this request." });
 
         var items = input.Items.Select(inputItem =>
         {
@@ -107,6 +130,9 @@ public sealed class ExtraServiceRequestController : ControllerBase
         {
             SubscriptionId = input.SubscriptionId,
             ServiceDate = serviceDate,
+            NeighbourId = nextDayMilk ? input.NeighbourId : null,
+            RecipientName = recipient?.Name,
+            RecipientAddress = recipient?.Address,
             ItemsJson = JsonSerializer.Serialize(items, JsonOptions),
             TotalAmount = items.Sum(item => item.TotalPrice),
             Status = "PENDING",
@@ -124,18 +150,22 @@ public sealed class ExtraServiceRequestController : ControllerBase
             {
                 UserId = providerUserId,
                 Title = "Extra Service Request",
-                Message = $"{residentName} requested extra products for {serviceDate:ddd, dd MMM} ({request.TotalAmount:0.00} Rs.).",
+                Message = recipient == null
+                    ? $"{residentName} requested extra products for {serviceDate:ddd, dd MMM} ({request.TotalAmount:0.00} Rs.)."
+                    : $"{residentName} requested extra milk for {recipient.Name} on {serviceDate:ddd, dd MMM} ({request.TotalAmount:0.00} Rs.).",
                 Type = "REQUEST",
             });
         }
 
         await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
         return Ok(ToResponse(request, null, null));
     }
 
     [HttpPost("{requestId:int}/respond")]
     public async Task<IActionResult> Respond(int requestId, [FromBody] RespondExtraServiceRequest input)
     {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
         var row = await (from request in _context.ExtraServiceRequests
                          join subscription in _context.Subscriptions on request.SubscriptionId equals subscription.SubscriptionId
                          where request.ExtraServiceRequestId == requestId
@@ -150,7 +180,14 @@ public sealed class ExtraServiceRequestController : ControllerBase
 
         row.Request.Status = input.Accept ? "ACCEPTED" : "DECLINED";
         row.Request.RespondedAt = _clock.Now;
-        if (input.Accept)
+        var updated = await _context.ExtraServiceRequests
+            .Where(request => request.ExtraServiceRequestId == requestId && request.Status == "PENDING")
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(request => request.Status, row.Request.Status)
+                .SetProperty(request => request.RespondedAt, row.Request.RespondedAt));
+        if (updated == 0) return Conflict(new { message = "This request has already been answered." });
+
+        if (input.Accept && row.Request.RecipientName == null)
         {
             bool scheduledDateExists = await _context.AttendanceRecords.AnyAsync(attendance =>
                 attendance.SubscriptionId == row.SubscriptionId && attendance.AttendanceDate == row.Request.ServiceDate.Date);
@@ -169,18 +206,50 @@ public sealed class ExtraServiceRequestController : ControllerBase
             }
         }
         string action = input.Accept ? "accepted" : "declined";
+        string delivery = row.Request.RecipientName == null ? "the extra service" : $"extra milk for {row.Request.RecipientName}";
         _context.Notifications.Add(new Notification
         {
             UserId = row.ResidentId,
             Title = input.Accept ? "Extra Service Request Accepted" : "Extra Service Request Declined",
             Message = input.Accept
-                ? $"Your visitor accepted the extra service for {row.Request.ServiceDate:ddd, dd MMM}. {row.Request.TotalAmount:0.00} Rs. has been added to this month's payment."
-                : $"Your visitor declined the extra service request for {row.Request.ServiceDate:ddd, dd MMM}.",
+                ? $"Your visitor accepted {delivery} on {row.Request.ServiceDate:ddd, dd MMM}. {row.Request.TotalAmount:0.00} Rs. has been added to this month's payment."
+                : $"Your visitor declined {delivery} on {row.Request.ServiceDate:ddd, dd MMM}.",
             Type = "REQUEST",
         });
 
         await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
         return Ok(new { message = $"Extra service request {action}.", Request = ToResponse(row.Request, null, null) });
+    }
+
+    private async Task<DeliveryRecipient?> FindRecipient(Subscription subscription, int? neighbourId)
+    {
+        string? savedAddress = null;
+        string? name;
+        int? userId;
+        if (neighbourId.HasValue)
+        {
+            var neighbour = await _context.Alternates.SingleOrDefaultAsync(row => row.AlternateId == neighbourId
+                && row.UserId == subscription.ResidentId && row.AlternateType == "NEIGHBOUR" && row.Status == "ACTIVE");
+            if (neighbour == null) return null;
+            name = neighbour.Name;
+            userId = neighbour.LinkedUserId;
+            savedAddress = neighbour.Address;
+        }
+        else
+        {
+            userId = subscription.ResidentId;
+            name = await _context.Users.Where(user => user.UserId == userId).Select(user => user.UserName).SingleOrDefaultAsync();
+        }
+
+        var address = userId == null ? null : await _context.Addresses
+            .Where(row => row.UserId == userId && ((row.AddressLine != null && row.AddressLine != "") || (row.Area != null && row.Area != "")))
+            .OrderByDescending(row => neighbourId == null && row.AddressId == subscription.AddressId)
+            .ThenByDescending(row => row.AddressId)
+            .Select(row => row.AddressLine != null && row.AddressLine != "" ? row.AddressLine : row.Area)
+            .FirstOrDefaultAsync();
+        address = string.IsNullOrWhiteSpace(address) ? savedAddress : address;
+        return string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(address) ? null : new DeliveryRecipient(name, address);
     }
 
     private static object ToResponse(ExtraServiceRequest request, string? otherPartyName, string? serviceName)
@@ -193,6 +262,9 @@ public sealed class ExtraServiceRequestController : ControllerBase
             request.ExtraServiceRequestId,
             request.SubscriptionId,
             request.ServiceDate,
+            request.NeighbourId,
+            request.RecipientName,
+            request.RecipientAddress,
             Items = items,
             request.TotalAmount,
             request.Status,
@@ -208,9 +280,11 @@ public sealed class ExtraServiceRequestController : ControllerBase
         var start = AttendanceController.ParseSlotTime(visitTime);
         return start.HasValue ? serviceDate.Date.Add(start.Value).AddMinutes(-30) : null;
     }
+
+    private sealed record DeliveryRecipient(string Name, string Address);
 }
 
-public sealed record CreateExtraServiceRequest(int ResidentId, int SubscriptionId, DateTime ServiceDate, List<ExtraServiceRequestItemInput> Items);
+public sealed record CreateExtraServiceRequest(int ResidentId, int SubscriptionId, DateTime ServiceDate, List<ExtraServiceRequestItemInput> Items, int? NeighbourId = null);
 public sealed record ExtraServiceRequestItemInput(int ProductId, decimal Quantity);
 public sealed record ExtraServiceRequestItem(int ProductId, string ProductName, string Unit, decimal Quantity, decimal UnitPrice, decimal TotalPrice);
 public sealed record RespondExtraServiceRequest(int ProviderId, bool Accept);

@@ -23,24 +23,66 @@ namespace fyp2.Controllers
         {
             await ProcessAttendanceTimeouts(subscriptionId);
 
-            return (IEnumerable<dynamic>)await _context.AttendanceRecords
+            var records = await _context.AttendanceRecords
                 .Where(row => row.SubscriptionId == subscriptionId && (year == null || row.AttendanceDate.Year == year) && (month == null || row.AttendanceDate.Month == month))
-                .OrderBy(row => row.AttendanceDate)
-                .Select(row => new
-                {
-                    AttendanceId = row.AttendanceId,
-                    SubscriptionId = row.SubscriptionId,
-                    AttendanceDate = row.AttendanceDate,
-                    Status = row.Status,
-                    VisitStatus = row.VisitStatus,
-                    IsSkipped = row.IsSkipped,
-                    Quantity = row.Quantity,
-                    Notes = row.Notes,
-                    Instructions = row.Instructions,
-                    MarkedBy = row.MarkedBy,
-                    UpdatedAt = row.UpdatedAt
-                })
+                .ToDictionaryAsync(row => row.AttendanceDate);
+            var subscription = await _context.Subscriptions.SingleOrDefaultAsync(row => row.SubscriptionId == subscriptionId);
+            if (subscription == null) return [];
+
+            var today = _clock.Today;
+            var leave = await _context.OutOfStationPeriods
+                .Where(period => (period.SubscriptionId == null || period.SubscriptionId == subscriptionId)
+                    && period.StartDate <= today && period.EndDate >= subscription.StartDate
+                    && ((period.UserRole == "RESIDENT" && period.UserId == subscription.ResidentId
+                            && (((period.Action == "PAUSE" || period.Action == "ALTERNATE")
+                                    && (period.Status == "ACTIVE" || period.Status == "EXPIRED"))
+                                || (period.Action == "ALTERNATE" && (period.Status == "PENDING" || period.Status == "DECLINED"))
+                                || (period.Action == "LATE" && (period.Status == "PENDING" || period.Status == "DECLINED"))))
+                        || (period.UserRole == "PROVIDER"
+                            && ((period.Action == "PAUSE" && (period.Status == "ACTIVE" || period.Status == "EXPIRED"))
+                                || (period.Action == "ALTERNATE" && (period.Status == "PENDING" || period.Status == "DECLINED")))
+                            && _context.ServiceProviders.Any(provider => provider.ProviderId == subscription.ProviderId && provider.UserId == period.UserId))))
+                .Select(period => new { period.StartDate, period.EndDate, IsResident = period.UserRole == "RESIDENT" })
                 .ToListAsync();
+
+            var residentLeaveDays = new HashSet<DateTime>();
+            var visitorLeaveDays = new HashSet<DateTime>();
+            foreach (var period in leave)
+            {
+                var days = period.IsResident ? residentLeaveDays : visitorLeaveDays;
+                var firstDate = period.StartDate > subscription.StartDate ? period.StartDate : subscription.StartDate;
+                var lastDate = period.EndDate < today ? period.EndDate : today;
+                for (var date = firstDate; date <= lastDate; date = date.AddDays(1))
+                {
+                    if ((year == null || date.Year == year) && (month == null || date.Month == month)
+                        && (records.ContainsKey(date) || IsScheduledForDate(subscription.Schedule, date)))
+                        days.Add(date);
+                }
+            }
+
+            return records.Keys.Union(residentLeaveDays).Union(visitorLeaveDays).OrderBy(date => date).Select(date =>
+            {
+                var row = records.GetValueOrDefault(date);
+                // Keep completed delivery records for billing independently of the resident's leave status.
+                string status = residentLeaveDays.Contains(date) ? "OUT_OF_STATION"
+                    : row?.Status == "PRESENT" ? "PRESENT"
+                    : visitorLeaveDays.Contains(date) || row?.VisitStatus == "DELAYED" ? "ABSENT"
+                    : row?.Status ?? "PENDING";
+                return new
+                {
+                    AttendanceId = row?.AttendanceId,
+                    SubscriptionId = subscriptionId,
+                    AttendanceDate = date,
+                    Status = status,
+                    VisitStatus = row?.VisitStatus ?? "PAUSED",
+                    IsSkipped = row == null ? true : row.IsSkipped,
+                    Quantity = row?.Quantity,
+                    Notes = row?.Notes,
+                    Instructions = row?.Instructions,
+                    MarkedBy = row?.MarkedBy ?? "SYSTEM",
+                    UpdatedAt = row?.UpdatedAt
+                };
+            });
         }
 
         // Find pending visit changes for a resident or the provider of that service.
@@ -85,6 +127,7 @@ namespace fyp2.Controllers
             }
             DateTime today = date?.Date ?? _clock.Today;
             var acceptedExtraIds = await GetAcceptedExtraServiceSubscriptionIds(today);
+            var lateVisits = await LoadLateVisitsOn(today);
 
             // Step 1: Get active subscriptions for this provider scheduled for today (respecting start date)
             var subs = ((IEnumerable<dynamic>)await _context.Subscriptions
@@ -177,6 +220,9 @@ namespace fyp2.Controllers
             foreach (var sub in subs)
             {
                 int subId = (int)sub.subscription_id;
+                var lateVisit = lateVisits.GetValueOrDefault(subId);
+                if (lateVisit is { Status: not "ACTIVE" }) continue;
+
                 int resId = (int)sub.resident_id;
                 int srvId = (int)sub.service_id;
                 string? coveringFor = null;
@@ -273,8 +319,8 @@ namespace fyp2.Controllers
                     IsNeighbourDelivery = neighbourId.HasValue,
                     ServiceName = serviceName,
                     ProductDetails = (string)(sub.product_details ?? "Daily Service"),
-                    VisitTime = (string)(sub.visit_time?.ToString() ?? "07:00 AM"),
-                    VisitEndTime = (string)(sub.visit_end_time?.ToString() ?? "08:00 AM"),
+                    VisitTime = lateVisit?.LateVisitFrom?.ToString(@"hh\:mm") ?? (string)(sub.visit_time?.ToString() ?? "07:00 AM"),
+                    VisitEndTime = lateVisit?.LateVisitTo?.ToString(@"hh\:mm") ?? (string)(sub.visit_end_time?.ToString() ?? "08:00 AM"),
                     AttendanceId = att != null ? (int?)att.attendance_id : null,
                     HasRecord = att != null ? 1 : 0,
                     VisitStatus = att != null ? (string)att.visit_status : "UPCOMING",
@@ -311,6 +357,7 @@ namespace fyp2.Controllers
             }
             DateTime targetDate = date?.Date ?? _clock.Today;
             var acceptedExtraIds = await GetAcceptedExtraServiceSubscriptionIds(targetDate);
+            var lateVisits = await LoadLateVisitsOn(targetDate);
             var result = new List<dynamic>();
 
             // Step 1: Get active subscriptions for this resident scheduled for target date (respecting start date)
@@ -349,6 +396,9 @@ namespace fyp2.Controllers
             foreach (var sub in subs)
             {
                 int subId = (int)sub.subscription_id;
+                var lateVisit = lateVisits.GetValueOrDefault(subId);
+                if (lateVisit is { Status: not "ACTIVE" }) continue;
+
                 int provId = (int)sub.provider_id;
                 int srvId = (int)sub.service_id;
 
@@ -445,8 +495,8 @@ namespace fyp2.Controllers
                     ProviderContact = provUser != null ? (string)provUser.contact_no : "",
                     ProviderImage = provUser != null ? (string)provUser.user_image : null,
                     ProductDetails = (string)(sub.product_details ?? "Daily Service"),
-                    VisitTime = (string)(sub.visit_time?.ToString() ?? "07:00 AM"),
-                    VisitEndTime = (string)(sub.visit_end_time?.ToString() ?? "08:00 AM"),
+                    VisitTime = lateVisit?.LateVisitFrom?.ToString(@"hh\:mm") ?? (string)(sub.visit_time?.ToString() ?? "07:00 AM"),
+                    VisitEndTime = lateVisit?.LateVisitTo?.ToString(@"hh\:mm") ?? (string)(sub.visit_end_time?.ToString() ?? "08:00 AM"),
                     DailyRate = (decimal)sub.daily_rate,
                     AttendanceId = att != null ? (int?)att.attendance_id : null,
                     HasRecord = att != null ? 1 : 0,
@@ -616,5 +666,13 @@ namespace fyp2.Controllers
             return result;
         }
 
+        private async Task<Dictionary<int, OutOfStation>> LoadLateVisitsOn(DateTime date)
+        {
+            var visits = await _context.LateVisits.AsNoTracking()
+                .Where(period => period.StartDate == date && period.SubscriptionId.HasValue)
+                .OrderByDescending(period => period.OosId).ToListAsync();
+            return visits.GroupBy(period => period.SubscriptionId!.Value)
+                .ToDictionary(group => group.Key, group => group.First());
+        }
     }
 }

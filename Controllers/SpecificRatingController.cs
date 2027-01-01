@@ -99,6 +99,14 @@ public sealed class SpecificRatingController : ControllerBase
 
         _context.SpecificRatings.Add(rating);
         await _context.SaveChangesAsync();
-        return Created($"/api/specificrating/{rating.SpecificRatingId}", rating);
+        var providerSummary = await ProviderRatingHelper.RecalculateAsync(_context, request.ProviderId);
+        return Created($"/api/specificrating/{rating.SpecificRatingId}", new
+        {
+            rating.SpecificRatingId,
+            rating.ProviderId,
+            rating.Rating,
+            AverageRating = providerSummary.AverageRating,
+            RatingCount = providerSummary.RatingCount
+        });
     }
 }

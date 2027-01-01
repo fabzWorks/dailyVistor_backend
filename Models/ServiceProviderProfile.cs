@@ -21,4 +21,7 @@ public sealed class ServiceProviderProfile
 
     [Column("rating", TypeName = "decimal(2,1)")]
     public decimal Rating { get; set; } = 4.8m;
+
+    [Column("simple_ad_active")]
+    public bool SimpleAdActive { get; set; }
 }

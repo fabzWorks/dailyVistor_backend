@@ -4,11 +4,67 @@
 
 using Microsoft.EntityFrameworkCore;
 using fyp2.Data;
+using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace fyp2.Controllers
 {
     public partial class ServiceProviderController
     {
+        [HttpPost("booking-search")]
+        public async Task<IActionResult> BookingSearch(BookingSearchInput input)
+        {
+            if (input.ResidentId <= 0 || input.Groups is not { Count: > 0 })
+                return BadRequest(new { message = "Choose a resident and at least one delivery group." });
+
+            Dictionary<int, IDictionary<string, object?>>? matches = null;
+            foreach (var group in input.Groups)
+            {
+                var (_, providers) = await FindProviders(input.ResidentId, input.ServiceType, group.SelectedDays,
+                    group.FromTime, group.ToTime, 10, group.SelectedProducts, input.StartDate);
+                var groupMatches = providers.Cast<IDictionary<string, object?>>()
+                    .ToDictionary(provider => (int)provider["provider_id"]!);
+                if (matches == null) matches = groupMatches;
+                else
+                {
+                    foreach (int id in matches.Keys.Where(id => !groupMatches.ContainsKey(id)).ToArray())
+                        matches.Remove(id);
+                }
+                if (matches.Count == 0) return Ok(new { providers = Array.Empty<object>() });
+            }
+
+            if (input.ProviderId.HasValue)
+            {
+                var provider = matches!.GetValueOrDefault(input.ProviderId.Value);
+                return Ok(new { providers = provider == null ? Array.Empty<object>() : new object[] { provider } });
+            }
+
+            var matched = matches!;
+            HashSet<int> featured = [];
+            if (input.SearchId != Guid.Empty && User.IsInRole("RESIDENT")
+                && int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int residentId) && residentId == input.ResidentId)
+            {
+                featured = await AdvertisementPackageController.FeatureMatches(_context, residentId, input.SearchId,
+                    matched.ToDictionary(item => item.Key, item => Convert.ToDouble(item.Value["distanceKm"])));
+            }
+
+            foreach (var (id, provider) in matched) provider["featured"] = featured.Contains(id);
+            return Ok(new
+            {
+                providers = matched.Values.OrderByDescending(provider => (bool)provider["featured"]!)
+                    .ThenByDescending(provider => Convert.ToInt32(provider["ratingCount"]) > 0)
+                    .ThenByDescending(provider => Convert.ToDecimal(provider["averageRating"]))
+                    .ThenByDescending(provider => (decimal?)provider["averageQualityRating"])
+                    .ThenByDescending(provider => (decimal?)provider["averageQuantityRating"])
+                    .ThenByDescending(provider => Convert.ToInt32(provider["slotsAvailable"]))
+                    .ThenBy(provider => Convert.ToDouble(provider["distanceKm"])),
+            });
+        }
+
+        public sealed record BookingSearchInput(int ResidentId, string ServiceType, string? StartDate,
+            List<BookingSearchGroup> Groups, Guid SearchId, int? ProviderId);
+        public sealed record BookingSearchGroup(List<string> SelectedDays, string FromTime, string ToTime, List<string> SelectedProducts);
+
         // 📌 WHAT THIS FUNCTION DOES: Gets nearby providers within radius
         // 📥 INPUT: userId (resident ID), serviceId
         // User ki location se qareebi providers dhoondta hai.
@@ -32,7 +88,7 @@ namespace fyp2.Controllers
             decimal resLon = (decimal)resCoord.longitude;
 
             // Step 2: Get all providers offering this service
-            var providers = ((IEnumerable<dynamic>)await _context.ServiceProviders
+            var providers = ((IEnumerable<dynamic>)await _context.BookableProviders
                 .Where(row => row.ServiceId == serviceId)
                 .Select(row => new
                 {
@@ -43,6 +99,8 @@ namespace fyp2.Controllers
                     rating = row.Rating
                 })
                 .ToListAsync()).ToList();
+            var providerRatingSummaries = await ProviderRatingHelper.GetSummariesAsync(
+                _context, providers.Select(provider => (int)provider.provider_id).ToArray());
 
             string serviceName = await _context.Services
                 .Where(row => row.ServiceId == serviceId)
@@ -85,6 +143,7 @@ namespace fyp2.Controllers
                 // Check if provider is within their service radius
                 if (distanceKm <= provRadius)
                 {
+                    var ratingSummary = providerRatingSummaries.GetValueOrDefault((int)sp.provider_id);
                     nearbyList.Add(new
                     {
                         ProviderId = (int)sp.provider_id,
@@ -93,6 +152,8 @@ namespace fyp2.Controllers
                         ContactNo = user != null ? (string)(user.contact_no ?? "") : "",
                         UserImage = user != null ? (string)(user.user_image ?? "") : "",
                         ServiceRadiusKm = provRadius,
+                        Rating = ratingSummary?.AverageRating ?? 0m,
+                        RatingCount = ratingSummary?.RatingCount ?? 0,
                         ServiceName = serviceName,
                         Latitude = provLat,
                         Longitude = provLon,
@@ -102,7 +163,9 @@ namespace fyp2.Controllers
                 }
             }
 
-            return nearbyList.OrderBy(p => (double)p.DistanceKm);
+            return nearbyList.OrderByDescending(p => (int)p.RatingCount > 0)
+                .ThenByDescending(p => (decimal)p.Rating)
+                .ThenBy(p => (double)p.DistanceKm);
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Finds available service providers nearby for a service.
@@ -185,7 +248,7 @@ namespace fyp2.Controllers
                 .ToListAsync()).ToHashSet();
 
             // STEP 4: FETCH CANDIDATE PROVIDERS OFFERING THIS SERVICE
-            var allProviders = ((IEnumerable<dynamic>)await _context.ServiceProviders
+            var allProviders = ((IEnumerable<dynamic>)await _context.BookableProviders
                 .Where(row => row.ServiceId == targetServiceId)
                 .Select(row => new
                 {
@@ -196,6 +259,8 @@ namespace fyp2.Controllers
                     rating = row.Rating
                 })
                 .ToListAsync()).ToList();
+            var providerRatingSummaries = await ProviderRatingHelper.GetSummariesAsync(
+                _context, allProviders.Select(provider => (int)provider.provider_id).ToArray());
 
             var nearbyCandidates = new List<dynamic>();
 
@@ -311,6 +376,7 @@ namespace fyp2.Controllers
                 // Distance check: within requested radius and within provider's service radius
                 if (distanceKm <= radiusKm && distanceKm <= provRadius)
                 {
+                    var ratingSummary = providerRatingSummaries.GetValueOrDefault(provId);
                     nearbyCandidates.Add(new Dictionary<string, object>
                     {
                         ["provider_id"] = provId,
@@ -330,6 +396,9 @@ namespace fyp2.Controllers
                         ["service"] = targetServiceName,
                         ["service_radius_km"] = provRadius,
                         ["serviceRadiusKm"] = provRadius,
+                        ["rating"] = ratingSummary?.AverageRating ?? 0m,
+                        ["averageRating"] = ratingSummary?.AverageRating ?? 0m,
+                        ["ratingCount"] = ratingSummary?.RatingCount ?? 0,
                         ["area"] = provArea,
                         ["latitude"] = provLat,
                         ["longitude"] = provLon,
@@ -376,7 +445,7 @@ namespace fyp2.Controllers
             var providerPrices = ((IEnumerable<dynamic>)await (from pp in _context.ProviderPrices
             join p in _context.Products on pp.ProductId equals p.ProductId
             where candidateProviderIds.Contains(pp.ProviderId)
-            select new { provider_id = pp.ProviderId, product_id = pp.ProductId, product_name = p.ProductName, price = pp.Price })
+            select new { provider_id = pp.ProviderId, product_id = pp.ProductId, product_name = p.ProductName, unit = p.Unit, price = pp.Price })
                 .ToListAsync()).ToList();
 
             // STEP 6: CHECK PRODUCT OFFERINGS, WORKING HOURS AND 6-RESIDENT CAPACITY LIMIT
@@ -560,11 +629,42 @@ namespace fyp2.Controllers
                 candidate["slotsBooked"] = maxBookedInAnySlot;
                 candidate["max_capacity"] = 6;
                 candidate["maxCapacity"] = 6;
+                candidate["priceList"] = providerPrices.Where(item => (int)item.provider_id == provId)
+                    .Select(item => new
+                    {
+                        ProductId = (int)item.product_id, ProductName = (string)item.product_name,
+                        Unit = (string)item.unit, Price = (decimal)item.price,
+                    }).ToArray();
 
                 matchedProviders.Add(candidate);
             }
 
-            return (true, matchedProviders);
+            var matchedIds = matchedProviders.Select(provider => (int)((IDictionary<string, object>)provider)["provider_id"]).ToList();
+            var criteriaRatings = await (
+                from rating in _context.SpecificRatings
+                join subscription in _context.Subscriptions on rating.SubscriptionId equals subscription.SubscriptionId
+                where matchedIds.Contains(rating.ProviderId) && subscription.ServiceId == targetServiceId
+                group rating by rating.ProviderId into ratings
+                select new
+                {
+                    ProviderId = ratings.Key,
+                    Quality = ratings.Average(rating => rating.QualityRating >= 1 && rating.QualityRating <= 5
+                        ? (decimal?)rating.QualityRating : null),
+                    Quantity = ratings.Average(rating => rating.QuantityRating >= 1 && rating.QuantityRating <= 5
+                        ? (decimal?)rating.QuantityRating : null),
+                }).ToDictionaryAsync(rating => rating.ProviderId);
+            foreach (IDictionary<string, object?> provider in matchedProviders)
+            {
+                var ratings = criteriaRatings.GetValueOrDefault((int)provider["provider_id"]!);
+                provider["averageQualityRating"] = ratings?.Quality;
+                provider["averageQuantityRating"] = ratings?.Quantity;
+            }
+
+            var sortedProviders = matchedProviders
+                .OrderByDescending(provider => Convert.ToInt32(((IDictionary<string, object>)provider)["ratingCount"]) > 0)
+                .ThenByDescending(provider => Convert.ToDecimal(((IDictionary<string, object>)provider)["averageRating"]))
+                .ThenBy(provider => Convert.ToDouble(((IDictionary<string, object>)provider)["distance"]));
+            return (true, sortedProviders);
         }
 
         // 🛠️ HELPER FUNCTIONS (C# Math & Time parsing)

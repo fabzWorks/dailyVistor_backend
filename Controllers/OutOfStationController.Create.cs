@@ -195,7 +195,10 @@ namespace fyp2.Controllers
 
             // STEP 2: PER-SUBSCRIPTION OVERLAP CHECK
             var existingOos = (dynamic?)await _context.OutOfStationPeriods
-                .Where(row => row.UserId == userId && row.UserRole.ToUpper() == normalizedRole && new[] { "ACTIVE", "PENDING" }.Contains(row.Status) && ((subscriptionId == null) || (row.SubscriptionId == subscriptionId) || (row.SubscriptionId == null)) && (((startDate.Date >= row.StartDate && startDate.Date <= row.EndDate)) || ((endDate.Date >= row.StartDate && endDate.Date <= row.EndDate)) || ((row.StartDate >= startDate.Date && row.StartDate <= endDate.Date))))
+                .Where(row => row.UserId == userId && row.UserRole.ToUpper() == normalizedRole
+                    && (row.Status == "ACTIVE" || row.Status == "PENDING" || (row.Action == "LATE" && row.Status == "DECLINED"))
+                    && (subscriptionId == null || row.SubscriptionId == subscriptionId || row.SubscriptionId == null)
+                    && startDate.Date <= row.EndDate && endDate.Date >= row.StartDate)
                 .Select(row => new
                 {
                     oos_id = row.OosId,

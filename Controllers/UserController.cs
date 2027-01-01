@@ -266,7 +266,12 @@ namespace fyp2.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var rows = await _context.Users.Where(u => u.UserId == id).ExecuteDeleteAsync();
+            if (await _context.Users.AnyAsync(u => u.UserId == id && u.Role == "PROVIDER"))
+            {
+                return Conflict(new { message = "Use the visitor profile to schedule permanent account removal." });
+            }
+
+            var rows = await _context.Users.Where(u => u.UserId == id && u.Role != "PROVIDER").ExecuteDeleteAsync();
             if (rows == 0)
             {
                 return NotFound(new { message = $"User with ID {id} not found" });
@@ -303,7 +308,7 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<int> UpdateUser(int id, string userName, string? userEmail = null, string? userPassword = null, string? gender = null, string? contactNo = null, string? userImage = null)
         {
-            return await _context.Users.Where(u => u.UserId == id)
+            return await _context.Users.Where(u => u.UserId == id && u.VisitorClosedAt == null)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(u => u.UserName, userName)
                     .SetProperty(u => u.UserEmail, u => userEmail ?? u.UserEmail)

@@ -64,9 +64,12 @@ namespace fyp2.Controllers
 
             var subs = await _context.Subscriptions
                 .AsNoTracking()
-                .Where(s => s.ProviderId == providerId && s.Status.ToUpper() == "ACTIVE")
+                .Where(s => s.ProviderId == providerId && (s.Status == "ACTIVE"
+                    || (s.Status == "PAUSED" && s.CancellationEffectiveAt != null)))
                 .OrderByDescending(s => s.SubscriptionId)
                 .ToListAsync();
+            var ratingSummary = (await ProviderRatingHelper.GetSummariesAsync(_context))
+                .GetValueOrDefault(providerId, new ProviderRatingHelper.Summary(0m, 0));
 
             foreach (var sub in subs)
             {
@@ -109,11 +112,6 @@ namespace fyp2.Controllers
                 }
 
                 // Look up provider rating
-                decimal provRating = await _context.ServiceProviders
-                    .Where(row => row.ProviderId == actualProvId)
-                    .Select(row => (decimal?)row.Rating)
-                    .FirstOrDefaultAsync() ?? 4.8m;
-
                 decimal resLat = 33.65411671m;
                 decimal resLon = 73.08904356m;
                 string resArea = "Islamabad";
@@ -185,6 +183,7 @@ namespace fyp2.Controllers
                     DailyRate = sub.DailyRate,
                     StartDate = sub.StartDate.ToString("yyyy-MM-dd"),
                     Status = sub.Status,
+                    sub.CancellationEffectiveAt,
                     CreatedAt = sub.CreatedAt,
                     PendingProductDetails = sub.PendingProductDetails,
                     PendingDailyRate = sub.PendingDailyRate,
@@ -195,7 +194,8 @@ namespace fyp2.Controllers
                     PaymentRequestStatus = sub.PaymentRequestStatus ?? "NONE",
                     PaymentRequestedAmount = sub.PaymentRequestedAmount ?? 0.00m,
                     PaymentRequestedAt = sub.PaymentRequestedAt,
-                    ProviderRating = provRating,
+                    ProviderRating = ratingSummary.AverageRating,
+                    ProviderRatingCount = ratingSummary.RatingCount,
                     IsOutOfStation = resOos != null ? 1 : 0,
                     OosAction = resOos != null ? resOos.Action : null,
                     OosStartDate = resOos?.StartDate,

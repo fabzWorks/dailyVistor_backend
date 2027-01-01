@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using fyp2.Data;
 using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 
 namespace fyp2.Controllers
 {
@@ -122,12 +124,13 @@ namespace fyp2.Controllers
                 // Naye visitor ke service radius ke andar rehne wale residents ko persistent banner notification bhejta hai.
                 if (signupLatitude.HasValue && signupLongitude.HasValue && radius > 0)
                 {
-                    await NotifyResidentsAboutNewVisitor(
-                        userName, serviceId, radius, signupLatitude.Value, signupLongitude.Value);
+                    await NotifyNearbyUsersAboutNewVisitor(
+                        userId, userName, serviceId, radius, signupLatitude.Value, signupLongitude.Value);
                 }
             }
 
             // 6. Return response
+            await IssueAccountSession(userId, role);
             return Ok(new
             {
                 message = "Account created successfully!",
@@ -140,37 +143,49 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: AUTH_SIGNUP
 
-        private async Task NotifyResidentsAboutNewVisitor(
-            string providerName, int serviceId, int radiusKm, decimal providerLatitude, decimal providerLongitude)
+        private async Task NotifyNearbyUsersAboutNewVisitor(
+            int newProviderUserId, string providerName, int serviceId, int radiusKm, decimal providerLatitude, decimal providerLongitude)
         {
-            var residentIds = await _context.Users
-                .Where(user => user.Role.ToUpper() == "RESIDENT")
+            var providerId = await _context.ServiceProviders
+                .Where(provider => provider.UserId == newProviderUserId)
+                .Select(provider => (int?)provider.ProviderId)
+                .FirstOrDefaultAsync();
+            if (providerId == null) return;
+
+            var nearbyEligibleUserIds = await _context.Users
+                .Where(user => user.UserId != newProviderUserId && user.Role == "RESIDENT")
                 .Select(user => user.UserId)
                 .ToListAsync();
-            if (residentIds.Count == 0) return;
+            if (nearbyEligibleUserIds.Count == 0) return;
 
-            var residentAddresses = await _context.Addresses
-                .Where(address => residentIds.Contains(address.UserId))
+            var userAddresses = await _context.Addresses
+                .Where(address => nearbyEligibleUserIds.Contains(address.UserId))
                 .Select(address => new { address.UserId, address.Latitude, address.Longitude })
                 .ToListAsync();
-            var nearbyResidentIds = residentAddresses
+            var nearbyUserIds = userAddresses
                 .Where(address => DistanceKm(providerLatitude, providerLongitude, address.Latitude, address.Longitude) <= radiusKm)
                 .Select(address => address.UserId)
                 .Distinct()
                 .ToList();
-            if (nearbyResidentIds.Count == 0) return;
+            if (nearbyUserIds.Count == 0) return;
 
             var serviceName = await _context.Services
                 .Where(service => service.ServiceId == serviceId)
                 .Select(service => service.Service)
                 .FirstOrDefaultAsync() ?? "delivery";
-            var message = $"{providerName} has joined your area as a {serviceName} visitor and is accepting service requests.";
-            var notifications = nearbyResidentIds.Select(residentId => new fyp2.Models.Notification
+            var normalizedService = serviceName.Trim().ToLowerInvariant();
+            var title = normalizedService.Contains("milk") ? "New milkman in your area"
+                : normalizedService.Contains("garbage") ? "New garbage collector in your area"
+                : normalizedService.Contains("newspaper") ? "New newspaper delivery visitor in your area"
+                : $"New {serviceName} visitor in your area";
+            var message = $"{providerName} has joined your area and is accepting {serviceName} service requests.";
+            var notifications = nearbyUserIds.Select(userId => new fyp2.Models.Notification
             {
-                UserId = residentId,
-                Title = "New visitor in your area",
+                UserId = userId,
+                Title = title,
                 Message = message,
-                Type = "NEW_VISITOR"
+                Type = "NEW_VISITOR",
+                ProviderId = providerId.Value,
             });
             _context.Notifications.AddRange(notifications);
             await _context.SaveChangesAsync();
@@ -220,6 +235,7 @@ namespace fyp2.Controllers
                     u.UserEmail,
                     u.UserName,
                     u.Role,
+                    u.VisitorClosedAt,
                     u.Gender,
                     u.ContactNo,
                     u.UserImage,
@@ -231,11 +247,17 @@ namespace fyp2.Controllers
                 return Unauthorized(new { message = "Invalid email or password" });
             }
 
+            if (user.VisitorClosedAt != null)
+            {
+                return StatusCode(403, new { message = "This visitor account has been permanently closed." });
+            }
+
             int userId = user.UserId;
             string userEmail = user.UserEmail;
             string role = user.Role;
             string name = user.UserName;
             int alertRadiusMeters = user.AlertRadiusMeters ?? 200;
+            await IssueAccountSession(userId, role);
 
             return Ok(new
             {
@@ -260,6 +282,21 @@ namespace fyp2.Controllers
             });
         }
         // SEARCH ID: AUTH_LOGIN
+
+        [HttpPost("logout")]
+        public async Task<IActionResult> Logout()
+        {
+            await HttpContext.SignOutAsync(AdvertisementPackageController.SessionScheme);
+            return NoContent();
+        }
+
+        private Task IssueAccountSession(int userId, string role)
+        {
+            var identity = new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, userId.ToString()), new Claim(ClaimTypes.Role, role)],
+                AdvertisementPackageController.SessionScheme);
+            return HttpContext.SignInAsync(AdvertisementPackageController.SessionScheme, new ClaimsPrincipal(identity));
+        }
 
         // 🛠️ HELPER FUNCTION: Read string parameter safely from JSON
         // SEARCH ID: BACKEND_AUTH_CONTROLLER_AUTH_CONTROLLER_GET_STRING

@@ -11,5 +11,6 @@ public sealed class ProviderSummary
     public int ServiceRadiusKm { get; init; }
     public int ServiceId { get; init; }
     public string ServiceName { get; init; } = "";
-    public decimal Rating { get; init; }
+    public decimal Rating { get; set; }
+    public int RatingCount { get; set; }
 }

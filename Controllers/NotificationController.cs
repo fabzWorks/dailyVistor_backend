@@ -38,6 +38,99 @@ namespace fyp2.Controllers
         }
         // SEARCH ID: NOTIFICATION_LIST
 
+        [HttpGet("{id:int}/visitor-details")]
+        public async Task<IActionResult> GetVisitorAdDetails(int id, [FromQuery] int userId)
+        {
+            var notification = await _context.Notifications
+                .Where(item => item.NotificationId == id && item.UserId == userId
+                    && (item.Type == "NEW_VISITOR" || item.Type == RatingAdvertisementController.NotificationType
+                        || item.Type == SimpleAdvertisementController.NotificationType)
+                    && item.ProviderId != null)
+                .Select(item => new { item.ProviderId, item.Type })
+                .FirstOrDefaultAsync();
+            if (notification?.ProviderId is not int providerId)
+                return NotFound(new { message = "Visitor advertisement details nahi milin." });
+
+            var visitor = await (from provider in _context.BookableProviders
+                                 join user in _context.Users on provider.UserId equals user.UserId
+                                 join service in _context.Services on provider.ServiceId equals service.ServiceId
+                                 where provider.ProviderId == providerId
+                                     && (notification.Type != SimpleAdvertisementController.NotificationType || provider.SimpleAdActive)
+                                 select new
+                                 {
+                                     provider.ProviderId,
+                                     provider.UserId,
+                                     provider.ServiceId,
+                                     provider.ServiceRadiusKm,
+                                     ProviderName = user.UserName,
+                                     user.UserEmail,
+                                     user.ContactNo,
+                                     user.UserImage,
+                                     ServiceName = service.Service,
+                                 })
+                .FirstOrDefaultAsync();
+            if (visitor == null) return NotFound(new { message = "Visitor profile nahi mila." });
+
+            var residentAddress = await _context.Addresses
+                .Where(address => address.UserId == userId)
+                .OrderByDescending(address => address.AddressId)
+                .Select(address => new { address.Latitude, address.Longitude })
+                .FirstOrDefaultAsync();
+            var visitorAddress = await _context.Addresses
+                .Where(address => address.UserId == visitor.UserId)
+                .OrderByDescending(address => address.AddressId)
+                .Select(address => new { address.Latitude, address.Longitude, address.Area, address.AddressLine, address.City, address.Province })
+                .FirstOrDefaultAsync();
+            var prices = await _context.ProviderPrices
+                .Where(price => price.ProviderId == providerId)
+                .Join(_context.Products.Where(product => product.ServiceId == visitor.ServiceId), price => price.ProductId, product => product.ProductId,
+                    (price, product) => new { product.ProductName, product.Unit, price.Price })
+                .OrderBy(item => item.ProductName)
+                .ToListAsync();
+            var shifts = await _context.Shifts
+                .Where(shift => shift.ProviderId == providerId)
+                .OrderBy(shift => shift.StartTime)
+                .Select(shift => new { shift.Days, shift.StartTime, shift.EndTime, shift.Label })
+                .ToListAsync();
+            var rating = await ProviderRatingHelper.RecalculateAsync(_context, providerId);
+
+            return Ok(new
+            {
+                visitor.ProviderId,
+                visitor.ProviderName,
+                visitor.UserEmail,
+                visitor.ContactNo,
+                visitor.UserImage,
+                visitor.ServiceName,
+                visitor.ServiceRadiusKm,
+                DistanceKm = residentAddress != null && visitorAddress != null
+                    ? DistanceKm(residentAddress.Latitude, residentAddress.Longitude, visitorAddress.Latitude, visitorAddress.Longitude)
+                    : (double?)null,
+                Rating = rating.AverageRating,
+                RatingCount = rating.RatingCount,
+                Area = visitorAddress?.Area,
+                AddressLine = visitorAddress?.AddressLine,
+                City = visitorAddress?.City,
+                Province = visitorAddress?.Province,
+                PriceList = prices,
+                ServiceSchedule = shifts,
+                AdvertisementType = notification.Type,
+            });
+        }
+
+        internal static double DistanceKm(decimal latitude1, decimal longitude1, decimal latitude2, decimal longitude2)
+        {
+            const double earthRadiusKm = 6371.0;
+            static double ToRadians(double degrees) => degrees * Math.PI / 180.0;
+
+            var lat1 = ToRadians((double)latitude1);
+            var lat2 = ToRadians((double)latitude2);
+            var dLat = lat2 - lat1;
+            var dLon = ToRadians((double)(longitude2 - longitude1));
+            var a = Math.Pow(Math.Sin(dLat / 2), 2) + Math.Cos(lat1) * Math.Cos(lat2) * Math.Pow(Math.Sin(dLon / 2), 2);
+            return earthRadiusKm * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+        }
+
         // SEARCH ID: BACKEND_NOTIFICATION_CONTROLLER_NOTIFICATION_CONTROLLER_CREATE
         // User ID se notification create karta hai.
         // Base URL: http://127.0.0.1:5298
@@ -122,6 +215,7 @@ namespace fyp2.Controllers
                 "COMPLETION" or "STATUS" => "COMPLETION",
                 "ALTERNATE" => "ALTERNATE",
                 "NEW_VISITOR" => "NEW_VISITOR",
+                RatingAdvertisementController.NotificationType => RatingAdvertisementController.NotificationType,
                 "OUT_OF_STATION" or "OUTOFSTATION" => "OUT_OF_STATION",
                 "PAYMENT" => "PAYMENT",
                 _ => "VISIT"

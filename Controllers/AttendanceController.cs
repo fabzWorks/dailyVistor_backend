@@ -363,7 +363,7 @@ namespace fyp2.Controllers
         // Endpoint: Backend helper.
         private async Task<HashSet<int>> GetAcceptedExtraServiceSubscriptionIds(DateTime date)
         {
-            var subscriptionIds = await _context.ExtraServiceRequests
+            var subscriptionIds = await _context.ExtraServiceRequests.Where(request => request.RecipientName == null)
                 .Where(request => request.ServiceDate == date.Date && request.Status == "ACCEPTED")
                 .Select(request => request.SubscriptionId)
                 .ToListAsync();

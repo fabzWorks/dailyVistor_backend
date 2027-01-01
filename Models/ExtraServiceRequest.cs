@@ -19,6 +19,15 @@ public sealed class ExtraServiceRequest
     [Column("items_json", TypeName = "json")]
     public string ItemsJson { get; set; } = "[]";
 
+    [Column("neighbour_id")]
+    public int? NeighbourId { get; set; }
+
+    [Column("recipient_name")]
+    public string? RecipientName { get; set; }
+
+    [Column("recipient_address")]
+    public string? RecipientAddress { get; set; }
+
     [Column("total_amount", TypeName = "decimal(10,2)")]
     public decimal TotalAmount { get; set; }
 

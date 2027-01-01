@@ -18,6 +18,7 @@ namespace fyp2.Controllers
             DateTime targetDate = ResolveDateForWeekday(dayName);
             bool isToday = targetDate.Date == _clock.Today;
             var acceptedExtraIds = await GetAcceptedExtraServiceSubscriptionIds(targetDate);
+            var lateVisits = await LoadLateVisitsOn(targetDate);
             if (isToday)
             {
                 await ProcessAttendanceTimeouts();
@@ -86,6 +87,8 @@ namespace fyp2.Controllers
             foreach (var sub in subs)
             {
                 int subId = (int)sub.subscription_id;
+                var lateVisit = lateVisits.GetValueOrDefault(subId);
+                if (lateVisit is { Status: not "ACTIVE" }) continue;
                 int resId = (int)sub.resident_id;
                 int srvId = (int)sub.service_id;
 
@@ -113,8 +116,8 @@ namespace fyp2.Controllers
                 double targetLng = resAddr?.longitude != null ? Convert.ToDouble(resAddr.longitude) : 73.08904356;
                 string area = resAddr?.area != null ? (string)resAddr.area : "Islamabad";
                 double distKm = Math.Round(CalculateHaversineMeters(provLat, provLng, targetLat, targetLng) / 1000.0, 3);
-                string visitTime = (string)(sub.visit_time?.ToString() ?? "07:00 AM");
-                string visitEndTime = (string)(sub.visit_end_time?.ToString() ?? "08:00 AM");
+                string visitTime = lateVisit?.LateVisitFrom?.ToString(@"hh\:mm") ?? (string)(sub.visit_time?.ToString() ?? "07:00 AM");
+                string visitEndTime = lateVisit?.LateVisitTo?.ToString(@"hh\:mm") ?? (string)(sub.visit_end_time?.ToString() ?? "08:00 AM");
                 int baseMins = (int)(ParseSlotTime(visitTime)?.TotalMinutes ?? 420);
 
                 items.Add(new
@@ -129,6 +132,7 @@ namespace fyp2.Controllers
                     VisitEndTime = visitEndTime,
                     DistanceKm = distKm,
                     BaseMinutes = baseMins,
+                    HasLateVisit = lateVisit != null,
                     VisitStatus = att != null ? (string)(att.visit_status ?? "UPCOMING") : "UPCOMING",
                     AttendanceStatus = att != null ? (string)(att.status ?? "PENDING") : "PENDING",
                     Instructions = att != null ? (string?)att.instructions : null
@@ -147,8 +151,8 @@ namespace fyp2.Controllers
             foreach (var item in sorted)
             {
                 int bm = (int)item.BaseMinutes;
-                int idx = slotCounts.ContainsKey(bm) ? slotCounts[bm] : 0;
-                slotCounts[bm] = idx + 1;
+                int idx = (bool)item.HasLateVisit ? 0 : slotCounts.GetValueOrDefault(bm);
+                if (!(bool)item.HasLateVisit) slotCounts[bm] = idx + 1;
                 string staggered = FormatMinutes12Hour(bm + idx * 10);
 
                 deliveries.Add(new
@@ -187,6 +191,7 @@ namespace fyp2.Controllers
             DateTime targetDate = ResolveDateForWeekday(dayName);
             bool isToday = targetDate.Date == _clock.Today;
             var acceptedExtraIds = await GetAcceptedExtraServiceSubscriptionIds(targetDate);
+            var lateVisits = await LoadLateVisitsOn(targetDate);
             if (isToday)
             {
                 await ProcessAttendanceTimeouts();
@@ -229,6 +234,8 @@ namespace fyp2.Controllers
             foreach (var sub in subs)
             {
                 int subId = (int)sub.subscription_id;
+                var lateVisit = lateVisits.GetValueOrDefault(subId);
+                if (lateVisit is { Status: not "ACTIVE" }) continue;
                 int provId = (int)sub.provider_id;
                 int srvId = (int)sub.service_id;
 
@@ -248,8 +255,8 @@ namespace fyp2.Controllers
                         .FirstOrDefaultAsync()
                     : null;
 
-                string visitTime = (string)(sub.visit_time?.ToString() ?? "07:00 AM");
-                string visitEndTime = (string)(sub.visit_end_time?.ToString() ?? "08:00 AM");
+                string visitTime = lateVisit?.LateVisitFrom?.ToString(@"hh\:mm") ?? (string)(sub.visit_time?.ToString() ?? "07:00 AM");
+                string visitEndTime = lateVisit?.LateVisitTo?.ToString(@"hh\:mm") ?? (string)(sub.visit_end_time?.ToString() ?? "08:00 AM");
                 int baseMins = (int)(ParseSlotTime(visitTime)?.TotalMinutes ?? 420);
 
                 services.Add(new

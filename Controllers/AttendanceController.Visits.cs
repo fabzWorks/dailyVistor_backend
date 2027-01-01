@@ -17,40 +17,30 @@ namespace fyp2.Controllers
         private async Task<int> MarkVisitAttendance(int subscriptionId, DateTime visitDate, string visitStatus, string? status = null, string? notes = null, string? markedBy = null)
         {
 
-            // Verify subscription exists, is ACTIVE, and is scheduled for visitDate
-            var subInfo = (dynamic?)await _context.Subscriptions
-                .Where(row => row.SubscriptionId == subscriptionId)
-                .Select(row => new
-                {
-                    status = row.Status,
-                    schedule = row.Schedule,
-                    start_date = row.StartDate,
-                    visit_time = row.VisitTime,
-                    visit_end_time = row.VisitEndTime
-                })
-                .FirstOrDefaultAsync();
-            if (subInfo == null)
+            // Serialize visit updates with late delivery requests for the same subscription.
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            var subscription = await LockSubscription(subscriptionId);
+            if (subscription?.Status != "ACTIVE")
             {
                 return 0;
             }
-            string subStatus = (string)(subInfo.status ?? "");
-            if (subStatus != "ACTIVE")
-            {
-                return 0;
-            }
-            string subSchedule = (string)(subInfo.schedule ?? "");
-            if (!IsScheduledForDate(subSchedule, visitDate))
+            if (!IsScheduledForDate(subscription.Schedule, visitDate))
             {
                 return -2;
             }
-            if (subInfo.start_date != null && Convert.ToDateTime(subInfo.start_date).Date > visitDate.Date)
+            if (subscription.StartDate.Date > visitDate.Date)
             {
                 return -3;
             }
 
+            var lateVisit = await _context.LateVisits.AsNoTracking()
+                .Where(period => period.SubscriptionId == subscriptionId && period.StartDate == visitDate.Date)
+                .OrderByDescending(period => period.OosId).FirstOrDefaultAsync();
+            if (lateVisit is { Status: not "ACTIVE" }) return -2;
+
             // Check if arriving or completing after the scheduled slot time (Late Arrival)
-            var slotEnd = ParseSlotTime((string?)subInfo.visit_end_time);
-            var slotStart = ParseSlotTime((string?)subInfo.visit_time);
+            var slotEnd = lateVisit?.LateVisitTo ?? ParseSlotTime(subscription.VisitEndTime);
+            var slotStart = lateVisit?.LateVisitFrom ?? ParseSlotTime(subscription.VisitTime);
             TimeSpan lateThreshold = slotEnd ?? slotStart ?? new TimeSpan(23, 59, 59);
             bool isLate = visitDate.Date == _clock.Today && _clock.Now.TimeOfDay > lateThreshold;
 
@@ -112,6 +102,7 @@ namespace fyp2.Controllers
             int updated = await UpdateVisit();
             if (updated > 0)
             {
+                await transaction.CommitAsync();
                 return updated;
             }
             bool inserted = await TryInsertAttendance(new Attendance
@@ -119,7 +110,9 @@ namespace fyp2.Controllers
                 SubscriptionId = subscriptionId, AttendanceDate = visitDate.Date, Status = finalStatus,
                 VisitStatus = effectiveVisitStatus, Notes = effectiveNotes, MarkedBy = finalMarkedBy
             });
-            return inserted ? 1 : await UpdateVisit();
+            int affected = inserted ? 1 : await UpdateVisit();
+            await transaction.CommitAsync();
+            return affected;
         }
 
         // 📌 WHAT THIS FUNCTION DOES: Persists visit_status = 'NAVIGATING' (On the Way) in MySQL
@@ -207,6 +200,8 @@ namespace fyp2.Controllers
                 join user in _context.Users on provider.UserId equals user.UserId
                 join service in _context.Services on subscription.ServiceId equals service.ServiceId
                 where subscription.SubscriptionId == subscriptionId
+                    && !_context.LateVisits.Any(period => period.SubscriptionId == subscriptionId
+                        && period.StartDate == today && period.Status != "ACTIVE")
                 select new
                 {
                     resident_id = subscription.ResidentId,

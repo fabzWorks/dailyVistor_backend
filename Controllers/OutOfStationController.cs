@@ -50,11 +50,15 @@ namespace fyp2.Controllers
             DateTime endDate,
             string action = "PAUSE",
             int? alternateId = null,
-            int? subscriptionId = null)
+            int? subscriptionId = null,
+            string? lateTime = null)
         {
             try
             {
-                int oosId = await InsertOutOfStationRequest(userId, userRole, startDate, endDate, action, alternateId, subscriptionId);
+                if (string.Equals(action?.Trim(), "LATE", StringComparison.OrdinalIgnoreCase))
+                    return await RequestLateVisit(userId, userRole, startDate.Date, endDate.Date, subscriptionId, lateTime);
+
+                int oosId = await InsertOutOfStationRequest(userId, userRole, startDate, endDate, action ?? "PAUSE", alternateId, subscriptionId);
                 if (oosId <= 0)
                 {
                     return BadRequest(new { message = "Could not activate Out of Station. Please verify dates and ensure a valid connected alternate is assigned." });
@@ -124,7 +128,7 @@ namespace fyp2.Controllers
             try
             {
                 await _context.OutOfStationPeriods
-                    .Where(row => new[] { "ACTIVE", "PENDING" }.Contains(row.Status) && row.EndDate < _context.Clock.Today)
+                    .Where(row => row.Action != "LATE" && new[] { "ACTIVE", "PENDING" }.Contains(row.Status) && row.EndDate < _context.Clock.Today)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(row => row.Status, "EXPIRED"));
             }
@@ -150,6 +154,8 @@ namespace fyp2.Controllers
                     start_date = row.StartDate,
                     end_date = row.EndDate,
                     action = row.Action,
+                    late_from = row.LateVisitFrom,
+                    late_to = row.LateVisitTo,
                     alternate_id = row.AlternateId,
                     alternate_user_id = row.AlternateUserId,
                     status = row.Status,
@@ -214,6 +220,8 @@ namespace fyp2.Controllers
                     StartDate = Convert.ToDateTime(item.start_date).ToString("yyyy-MM-dd"),
                     EndDate = Convert.ToDateTime(item.end_date).ToString("yyyy-MM-dd"),
                     Action = (string)(item.action ?? "PAUSE"),
+                    LateVisitFrom = (TimeSpan?)item.late_from,
+                    LateVisitTo = (TimeSpan?)item.late_to,
                     AlternateId = altId,
                     AlternateName = altName,
                     AlternatePhone = altPhone,
@@ -232,7 +240,9 @@ namespace fyp2.Controllers
 
             // Fetch target rows before cancelling so we notify the right counterparties
             var targetRows = ((IEnumerable<dynamic>)await _context.OutOfStationPeriods
-                .Where(row => (row.OosId == oosId || (oosId == 0 && new[] { "ACTIVE", "PENDING" }.Contains(row.Status))) && row.UserId == userId && new[] { "ACTIVE", "PENDING" }.Contains(row.Status))
+                .Where(row => (row.OosId == oosId || oosId == 0) && row.UserId == userId
+                    && ((row.Action != "LATE" && (row.Status == "ACTIVE" || row.Status == "PENDING"))
+                        || (row.Action == "LATE" && row.Status != "CANCELLED" && row.EndDate >= _context.Clock.Today)))
                 .Select(row => new
                 {
                     oos_id = row.OosId,
@@ -243,8 +253,9 @@ namespace fyp2.Controllers
                 })
                 .ToListAsync()).ToList();
 
+            var targetIds = targetRows.Select(row => (int)row.oos_id).ToList();
             int affected = await _context.OutOfStationPeriods
-                .Where(row => (row.OosId == oosId || (oosId == 0 && new[] { "ACTIVE", "PENDING" }.Contains(row.Status))) && row.UserId == userId)
+                .Where(row => targetIds.Contains(row.OosId) && row.Status != "CANCELLED")
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(row => row.Status, "CANCELLED"));
 

@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS `User` (
   `role` ENUM('RESIDENT', 'PROVIDER') NOT NULL,
   `user_image` VARCHAR(255) DEFAULT NULL,
   `alert_radius_meters` INT DEFAULT 200,
+  `visitor_departure_at` DATETIME DEFAULT NULL,
+  `visitor_closed_at` DATETIME DEFAULT NULL,
+  `visitor_replacement_provider_id` INT DEFAULT NULL,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`user_id`),
   UNIQUE KEY `uk_user_email` (`user_email`)
@@ -68,6 +71,7 @@ CREATE TABLE IF NOT EXISTS `ServiceProvider` (
   `service_id` INT NOT NULL,
   `service_radius_km` INT NOT NULL DEFAULT 5,
   `rating` DECIMAL(2, 1) NOT NULL DEFAULT 4.8,
+  `simple_ad_active` TINYINT(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`provider_id`),
   UNIQUE KEY `uk_provider_user` (`user_id`),
   KEY `idx_provider_service` (`service_id`),
@@ -157,6 +161,8 @@ CREATE TABLE IF NOT EXISTS `Subscription` (
   `daily_rate` DECIMAL(10, 2) NOT NULL DEFAULT 200.00,
   `product_details` TEXT,
   `status` ENUM('ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED') NOT NULL DEFAULT 'ACTIVE',
+  `cancellation_effective_at` DATETIME DEFAULT NULL,
+  `cancellation_replacement_provider_id` INT DEFAULT NULL,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
   -- Recurring Plan Change Negotiation Fields
   `pending_product_details` TEXT,
@@ -266,7 +272,9 @@ CREATE TABLE IF NOT EXISTS `OutOfStation` (
   `subscription_id` INT DEFAULT NULL,
   `start_date` DATE NOT NULL,
   `end_date` DATE NOT NULL,
-  `action` ENUM('PAUSE', 'ALTERNATE') NOT NULL DEFAULT 'PAUSE',
+  `action` ENUM('PAUSE', 'ALTERNATE', 'LATE') NOT NULL DEFAULT 'PAUSE',
+  `late_visit_from` TIME DEFAULT NULL,
+  `late_visit_to` TIME DEFAULT NULL,
   `alternate_id` INT DEFAULT NULL,
   `alternate_user_id` INT DEFAULT NULL,
   `status` VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
@@ -307,13 +315,19 @@ CREATE TABLE IF NOT EXISTS `Notification` (
   `user_id` INT NOT NULL,
   `title` VARCHAR(100) NOT NULL,
   `message` VARCHAR(500) NOT NULL,
-  `type` ENUM('REQUEST', 'VISIT', 'ARRIVAL', 'COMPLETION', 'ALTERNATE', 'OUT_OF_STATION', 'PAYMENT', 'NEW_VISITOR') NOT NULL DEFAULT 'VISIT',
+  `type` ENUM('REQUEST', 'VISIT', 'ARRIVAL', 'COMPLETION', 'ALTERNATE', 'OUT_OF_STATION', 'PAYMENT', 'NEW_VISITOR', 'TOP_RATED_VISITOR', 'RECOMMENDATION', 'SIMPLE_AD') NOT NULL DEFAULT 'VISIT',
+  `recommendation_id` INT DEFAULT NULL,
+  `provider_id` INT DEFAULT NULL,
   `is_read` TINYINT(1) NOT NULL DEFAULT 0,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`notification_id`),
   KEY `idx_notif_user` (`user_id`),
+  KEY `idx_notif_recommendation` (`recommendation_id`),
+  KEY `idx_notif_provider` (`provider_id`),
   CONSTRAINT `fk_notif_user` FOREIGN KEY (`user_id`)
-    REFERENCES `User` (`user_id`) ON DELETE CASCADE
+    REFERENCES `User` (`user_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_notif_provider` FOREIGN KEY (`provider_id`)
+    REFERENCES `ServiceProvider` (`provider_id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS `Rating` (
@@ -369,6 +383,7 @@ CREATE TABLE IF NOT EXISTS `Recommendation` (
   `provider_id` INT NOT NULL,
   `service_id` INT NOT NULL,
   `message` VARCHAR(255) DEFAULT NULL,
+  `service_start_on` DATE DEFAULT NULL,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`recommendation_id`),
   KEY `idx_recommendation_recipient` (`recipient_user_id`, `created_at`),

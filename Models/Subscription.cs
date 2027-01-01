@@ -46,6 +46,12 @@ public sealed class Subscription
     [Column("status")]
     public string Status { get; set; } = "ACTIVE";
 
+    [Column("cancellation_effective_at", TypeName = "datetime")]
+    public DateTime? CancellationEffectiveAt { get; set; }
+
+    [Column("cancellation_replacement_provider_id")]
+    public int? CancellationReplacementProviderId { get; set; }
+
     [Column("created_at")]
     public DateTime? CreatedAt { get; set; }
 
