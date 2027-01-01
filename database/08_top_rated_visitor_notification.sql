@@ -5,7 +5,7 @@ ALTER TABLE `Notification`
     'VISIT',
     'ARRIVAL',
     'COMPLETION',
-    'ALTERNATE',wa
+    'ALTERNATE',
     'OUT_OF_STATION',
     'PAYMENT',
     'NEW_VISITOR',
